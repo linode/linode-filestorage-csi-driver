@@ -1,0 +1,249 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: rox-shared-file
+spec:
+  description: Verify read-only Pod mounts alongside a writable mount of the same RWX filesystem.
+  template: true
+  bindings:
+    - name: storageClass
+      value: (env('E2E_STORAGE_CLASS'))
+  steps:
+    - name: provision one owned writable filesystem
+      description: Check the existing class and confirm the single RWX claim owns its dynamically provisioned PV.
+      try:
+        - assert:
+            timeout: 15s
+            resource:
+              apiVersion: storage.k8s.io/v1
+              kind: StorageClass
+              metadata:
+                name: ($storageClass)
+              provisioner: linodenfs.csi.linode.com
+              reclaimPolicy: Delete
+              volumeBindingMode: Immediate
+        - assert:
+            timeout: 15s
+            resource:
+              apiVersion: storage.k8s.io/v1
+              kind: CSIDriver
+              metadata:
+                name: linodenfs.csi.linode.com
+              spec:
+                attachRequired: false
+        - create:
+            resource:
+              apiVersion: v1
+              kind: PersistentVolumeClaim
+              metadata:
+                name: rox-owner
+                namespace: ($namespace)
+              spec:
+                accessModes: [ReadWriteMany]
+                storageClassName: ($storageClass)
+                resources:
+                  requests:
+                    storage: 10Gi
+            outputs:
+              - name: ownerUID
+                value: (metadata.uid)
+        - wait:
+            timeout: 10m
+            apiVersion: v1
+            kind: PersistentVolumeClaim
+            name: rox-owner
+            namespace: ($namespace)
+            for:
+              jsonPath:
+                path: '{.status.phase}'
+                value: Bound
+        - assert:
+            bindings:
+              - name: owner
+                value: (x_k8s_get($client, 'v1', 'PersistentVolumeClaim', $namespace, 'rox-owner'))
+            resource:
+              apiVersion: v1
+              kind: PersistentVolume
+              metadata:
+                name: ($owner.spec.volumeName)
+                annotations:
+                  pv.kubernetes.io/provisioned-by: linodenfs.csi.linode.com
+              spec:
+                accessModes: [ReadWriteMany]
+                persistentVolumeReclaimPolicy: Delete
+                storageClassName: ($storageClass)
+                claimRef:
+                  namespace: ($namespace)
+                  name: rox-owner
+                  uid: ($ownerUID)
+                csi:
+                  driver: linodenfs.csi.linode.com
+                  (!readOnly): true
+        - create:
+            file: workload.yaml
+    - name: seed the shared fixture
+      description: Seed the filesystem through the writable mount and keep it mounted until consumer cleanup.
+      try:
+        - create:
+            file: writer.yaml
+        - wait:
+            timeout: 10m
+            apiVersion: v1
+            kind: Pod
+            name: rox-writer
+            namespace: ($namespace)
+            for:
+              condition:
+                name: Ready
+                value: 'true'
+      catch:
+        - describe:
+            apiVersion: v1
+            kind: Pod
+            name: rox-writer
+            namespace: ($namespace)
+        - podLogs:
+            name: rox-writer
+            namespace: ($namespace)
+            container: writer
+            tail: 30
+        # Scrub partial or completed seeds before Chainsaw deletes this step's writer.
+        - delete:
+            timeout: 1m
+            ref:
+              apiVersion: v1
+              kind: ConfigMap
+              name: rox-scrub-gate
+              namespace: ($namespace)
+        - wait:
+            timeout: 2m
+            apiVersion: v1
+            kind: Pod
+            name: rox-writer
+            namespace: ($namespace)
+            for:
+              jsonPath:
+                path: '{.status.phase}'
+                value: Succeeded
+    - name: verify read-only mounts and a colocated writer
+      description: Verify three read-only mounts, exercise a writable mount on one reader node, then recheck that reader while both mounts are active.
+      try:
+        - create:
+            file: consumer.yaml
+            bindings:
+              - name: consumer
+                value: rox-a
+        - create:
+            file: consumer.yaml
+            bindings:
+              - name: consumer
+                value: rox-b
+        - create:
+            file: consumer.yaml
+            bindings:
+              - name: consumer
+                value: rox-c
+        - wait:
+            timeout: 10m
+            apiVersion: v1
+            kind: Pod
+            name: rox-a
+            namespace: ($namespace)
+            for:
+              condition:
+                name: Ready
+                value: 'true'
+        - wait:
+            timeout: 10m
+            apiVersion: v1
+            kind: Pod
+            name: rox-b
+            namespace: ($namespace)
+            for:
+              condition:
+                name: Ready
+                value: 'true'
+        - wait:
+            timeout: 10m
+            apiVersion: v1
+            kind: Pod
+            name: rox-c
+            namespace: ($namespace)
+            for:
+              condition:
+                name: Ready
+                value: 'true'
+        - create:
+            file: writer-probe.yaml
+            bindings:
+              - name: roxReader
+                value: (x_k8s_get($client, 'v1', 'Pod', $namespace, 'rox-a'))
+        - wait:
+            timeout: 3m
+            apiVersion: v1
+            kind: Pod
+            name: rox-writer-probe
+            namespace: ($namespace)
+            for:
+              condition:
+                name: Ready
+                value: 'true'
+        # Exercise the existing reader mount, not a fresh Pod mount.
+        - command:
+            timeout: 1m
+            env:
+              - name: TEST_NAMESPACE
+                value: ($namespace)
+            entrypoint: kubectl
+            args: [--namespace, $TEST_NAMESPACE, exec, rox-a, --container, consumer, --, timeout, -s, KILL, '45', sh, /commands/io.sh, verify, rox-a]
+        - assert:
+            timeout: 5s
+            resource:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: rox-writer-probe
+                namespace: ($namespace)
+              status:
+                (conditions[?type == 'Ready']):
+                  - status: 'True'
+      catch:
+        - describe:
+            apiVersion: v1
+            kind: Pod
+            namespace: ($namespace)
+            selector: e2e.linode.com/consumer=rox-shared-file
+        - podLogs:
+            namespace: ($namespace)
+            selector: e2e.linode.com/consumer=rox-shared-file
+            container: consumer
+            tail: 30
+        - describe:
+            apiVersion: v1
+            kind: Pod
+            name: rox-writer-probe
+            namespace: ($namespace)
+        - podLogs:
+            name: rox-writer-probe
+            namespace: ($namespace)
+            container: writer-probe
+            tail: 30
+      cleanup:
+        # Attempt consumer deletion first, but always scrub so the backend can reclaim the filesystem.
+        - delete:
+            timeout: 1m
+            ref:
+              apiVersion: v1
+              kind: ConfigMap
+              name: rox-scrub-gate
+              namespace: ($namespace)
+        - wait:
+            timeout: 2m
+            apiVersion: v1
+            kind: Pod
+            name: rox-writer
+            namespace: ($namespace)
+            for:
+              jsonPath:
+                path: '{.status.phase}'
+                value: Succeeded

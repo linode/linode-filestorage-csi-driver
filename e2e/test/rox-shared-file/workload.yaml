@@ -1,0 +1,107 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rox-commands
+  namespace: ($namespace)
+data:
+  io.sh: |
+    set -eu
+    export LC_ALL=C
+    root=chainsaw-rox
+    owned=${TMPDIR:-/tmp}/rox-writer-owns-fixture
+    expected='read-only fixture'
+
+    empty_root() {
+      entries=$(ls -A)
+      if [ -n "$entries" ]; then
+        echo 'Expected an empty filesystem root' >&2
+        exit 1
+      fi
+    }
+
+    deny() {
+      operation=$1
+      shift
+      if output=$("$@" 2>&1); then
+        printf 'Unexpectedly allowed %s\n' "$operation" >&2
+        return 1
+      fi
+      case "$output" in
+        *'Read-only file system'*) ;;
+        *) printf '%s failed for the wrong reason: %s\n' "$operation" "$output" >&2; return 1 ;;
+      esac
+    }
+
+    case "$1" in
+      writer)
+        gate=$2
+        if [ ! -f "$gate" ]; then
+          echo 'Scrub gate must be present before seeding' >&2
+          exit 1
+        fi
+        if timeout -s KILL 45 sh "$0" seed; then
+          touch "${TMPDIR:-/tmp}/rox-seeded"
+        else
+          echo 'Seed failed; waiting to scrub any partial fixture' >&2
+        fi
+        # Only the gate file is polled; Kubernetes operations stay in Chainsaw.
+        while [ -f "$gate" ]; do sleep 1; done
+        exec timeout -s KILL 45 sh "$0" scrub
+        ;;
+      seed)
+        empty_root
+        # Record ownership before the first NFS mutation, including partial seeds.
+        touch "$owned"
+        mkdir "$root"
+        chmod 0755 "$root"
+        for consumer in rox-a rox-b rox-c; do
+          dir="$root/$consumer"
+          mkdir "$dir"
+          chmod 0777 "$dir"
+          printf '%s\n' "$expected" > "$dir/fixture"
+          chmod 0666 "$dir/fixture"
+          cp "$dir/fixture" "$dir/delete-fixture"
+        done
+        ;;
+      verify)
+        dir="$root/$2"
+        file="$dir/fixture"
+        delete_file="$dir/delete-fixture"
+        test "$(stat -c '%a' "$dir")" = 777
+        test "$(stat -c '%a' "$file")" = 666
+        printf '%s\n' "$expected" | cmp - "$file"
+        printf '%s\n' "$expected" | cmp - "$delete_file"
+        test ! -e "$dir/new"
+        failed=0
+        deny create sh -c 'printf "%s\n" unexpected > "$1"' sh "$dir/new" || failed=1
+        deny modify sh -c 'printf "%s\n" unexpected >> "$1"' sh "$file" || failed=1
+        deny delete rm "$delete_file" || failed=1
+        test ! -e "$dir/new" || failed=1
+        printf '%s\n' "$expected" | cmp - "$file" || failed=1
+        printf '%s\n' "$expected" | cmp - "$delete_file" || failed=1
+        test "$failed" = 0
+        ;;
+      writer-probe)
+        file="$root/rox-a/writer-probe"
+        test ! -e "$file"
+        printf '%s\n' 'writable mount probe' > "$file"
+        printf '%s\n' 'writable mount probe' | cmp - "$file"
+        rm "$file"
+        test ! -e "$file"
+        ;;
+      scrub)
+        if [ -f "$owned" ]; then
+          rm -rf "$root"
+        fi
+        empty_root
+        ;;
+      *) exit 2 ;;
+    esac
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rox-scrub-gate
+  namespace: ($namespace)
+data:
+  hold: 'true'
