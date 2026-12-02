@@ -161,7 +161,7 @@ EOF
 kubectl wait --for=jsonpath='{.status.phase}'=Bound pvc/test-pvc --timeout=10m
 ```
 
-The filesystem activation wait has a five-minute timeout; this is not the expected provisioning duration. The driver reads the Space access policy only for its mTLS mode; it does not validate, wait on, or update it. Make sure the policy is enabled, `active`, and admits the test cluster's VPC before this step, or the PVC binds and the mount in the next step fails.
+The filesystem activation wait uses the `csi-provisioner` RPC deadline. The Helm chart defaults that deadline to five minutes. The driver reads the Space access policy only for its mTLS mode; it does not validate, wait on, or update it. Make sure the policy is enabled, `active`, and admits the test cluster's VPC before this step, or the PVC binds and the mount in the next step fails.
 
 **3. Mounting, and the multi-node case that matters most.**
 

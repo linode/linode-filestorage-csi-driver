@@ -306,7 +306,7 @@ Which key each RPC locks:
 
 Note that the locks are per-process. The controller runs with `--leader-election` on its sidecars, so only one controller acts at a time; the node locks only ever need to cover one node's kubelet.
 
-Every long-running Linode operation is wrapped in `waitContext`, a 5 minute `context.WithTimeout`. A wait that outlives it returns `DeadlineExceeded` rather than hanging, and the sidecar retries.
+The driver passes the CSI RPC context to Linode API calls and readiness waits. The sidecar deadline applies to the whole RPC, not to each wait separately.
 
 ## 🚨 Error mapping
 

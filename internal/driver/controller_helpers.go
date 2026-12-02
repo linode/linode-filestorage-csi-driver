@@ -10,15 +10,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
-
-const waitTimeout = 5 * time.Minute
 
 const (
 	// storageClassParamNamespace is the driver-qualified namespace for
@@ -388,10 +385,6 @@ func linodeWaitError(err error, message string) error {
 	return linodeError(err, message)
 }
 
-func waitContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, waitTimeout)
-}
-
 func listOptionsForExactFields(fields map[string]string) (*linodego.ListOptions, error) {
 	filter := linodego.Filter{}
 	for key, value := range fields {
@@ -536,9 +529,7 @@ func (s *ControllerServer) handleExistingFilesystem(ctx context.Context, existin
 		}
 	}
 
-	waitCtx, cancel := waitContext(ctx)
-	defer cancel()
-	existing, err := s.client.WaitForNFSFilesystemStatus(waitCtx, existing.SpaceID, existing.ID, linodego.NFSFilesystemStatusActive)
+	existing, err := s.client.WaitForNFSFilesystemStatus(ctx, existing.SpaceID, existing.ID, linodego.NFSFilesystemStatusActive)
 	if err != nil {
 		return nil, linodeWaitError(err, "wait for NFS filesystem active")
 	}
@@ -576,9 +567,7 @@ func (s *ControllerServer) restoreFromSnapshot(ctx context.Context, label string
 		return nil, linodeError(err, "clone snapshot failed")
 	}
 
-	waitCloneCtx, cancel := waitContext(ctx)
-	defer cancel()
-	cloned, err = s.client.WaitForNFSFilesystemStatus(waitCloneCtx, cloned.SpaceID, cloned.ID, linodego.NFSFilesystemStatusActive)
+	cloned, err = s.client.WaitForNFSFilesystemStatus(ctx, cloned.SpaceID, cloned.ID, linodego.NFSFilesystemStatusActive)
 	if err != nil {
 		return nil, linodeWaitError(err, "wait for NFS cloned filesystem active")
 	}
@@ -623,9 +612,7 @@ func (s *ControllerServer) setInitialSquashPolicy(ctx context.Context, spaceID, 
 }
 
 func (s *ControllerServer) waitForFilesystemAccessPolicyActive(ctx context.Context, spaceID, filesystemID int) error {
-	waitCtx, cancel := waitContext(ctx)
-	defer cancel()
-	if _, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(waitCtx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive); err != nil {
+	if _, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive); err != nil {
 		return linodeWaitError(err, "wait for NFS filesystem access policy active")
 	}
 	return nil

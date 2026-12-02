@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
@@ -373,6 +375,25 @@ func TestSetInitialSquashPolicyWaitsForMatchingUpdatingPolicy(t *testing.T) {
 	if err := env.server.setInitialSquashPolicy(t.Context(), 123, 456, linodego.NFSSquashPolicyRootSquash); err != nil {
 		t.Fatalf("setInitialSquashPolicy() error = %v", err)
 	}
+}
+
+func TestFilesystemPolicyWaitUsesRPCDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		env := newControllerTestEnv(t)
+		deadline := time.Now().Add(10 * time.Minute)
+		ctx, cancel := context.WithDeadline(t.Context(), deadline)
+		defer cancel()
+		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).
+			DoAndReturn(func(ctx context.Context, _, _ int, _ linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			})
+
+		err := env.server.waitForFilesystemAccessPolicyActive(ctx, 123, 456)
+		if status.Code(err) != codes.DeadlineExceeded || time.Now().Before(deadline) {
+			t.Fatalf("wait returned %v at %v, want DeadlineExceeded at %v", err, time.Now(), deadline)
+		}
+	})
 }
 
 func TestRequestedCapacityBytes(t *testing.T) {

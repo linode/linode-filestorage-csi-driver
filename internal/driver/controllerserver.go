@@ -103,9 +103,7 @@ func (s *ControllerServer) CreateVolume(ctx context.Context, req *csi.CreateVolu
 	if err != nil {
 		return nil, linodeError(err, "create NFS filesystem")
 	}
-	waitCtx, cancel := waitContext(ctx)
-	defer cancel()
-	filesystem, err = s.client.WaitForNFSFilesystemStatus(waitCtx, filesystem.SpaceID, filesystem.ID, linodego.NFSFilesystemStatusActive)
+	filesystem, err = s.client.WaitForNFSFilesystemStatus(ctx, filesystem.SpaceID, filesystem.ID, linodego.NFSFilesystemStatusActive)
 	if err != nil {
 		return nil, linodeWaitError(err, "wait for NFS filesystem active")
 	}
@@ -454,9 +452,7 @@ func (s *ControllerServer) CreateSnapshot(ctx context.Context, req *csi.CreateSn
 	if err != nil {
 		return nil, linodeError(err, "create NFS snapshot")
 	}
-	waitCtx, cancel := waitContext(ctx)
-	defer cancel()
-	snapshot, err = s.client.WaitForNFSSnapshotStatus(waitCtx, handle.spaceID, handle.filesystemID, snapshot.ID, linodego.NFSSnapshotStatusActive)
+	snapshot, err = s.client.WaitForNFSSnapshotStatus(ctx, handle.spaceID, handle.filesystemID, snapshot.ID, linodego.NFSSnapshotStatusActive)
 	if err != nil {
 		return nil, linodeWaitError(err, "wait for NFS snapshot active")
 	}

@@ -171,7 +171,7 @@ kubectl -n kube-system rollout restart deploy/csi-linode-nfs-controller
 DeadlineExceeded: wait for NFS filesystem active: ...
 ```
 
-The filesystem was created but did not reach `active` within 5 minutes. That timeout is not configurable. `csi-provisioner` retries, and the retry finds the still-settling filesystem through the idempotency lookup rather than creating a second one, so this usually resolves itself. If it repeats, check the filesystem's status directly and open a support ticket; the driver is only reporting what the backend told it.
+The filesystem was created but did not reach `active` before the `csi-provisioner` deadline. The Helm chart sets this deadline with `sidecars.provisioner.timeout` (default `5m`). The retry finds the still-settling filesystem through the idempotency lookup instead of creating a second one. If the timeout repeats, check the filesystem's status directly and open a support ticket.
 
 ### Existing filesystem does not match the request
 
@@ -298,7 +298,7 @@ A node pool may be outside the workload VPC or in a subnet the Space policy does
 Aborted: An operation with the given volume key ... already exists.
 ```
 
-Not an error to fix. Two operations raced on the same volume and one backed off; the sidecar retries. It only matters if it repeats for minutes, which suggests an operation is wedged, most likely inside a 5-minute wait.
+Not an error to fix. Two operations raced on the same volume and one backed off. The sidecar retries. If contention persists, check which operation holds the lock and whether it is still waiting for the Linode API.
 
 ## 🔌 The node plugin never registers
 
