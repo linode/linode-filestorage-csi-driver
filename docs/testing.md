@@ -236,9 +236,9 @@ Things worth deliberately breaking while you are in here, because each one exerc
 
 ## 🪚 Chainsaw multi-node RWX E2E
 
-This local Chainsaw suite verifies a real RWX mount across three nodes. Run it only against an authorized cluster with the driver already installed, at least three schedulable nodes, a pre-created Space, and a StorageClass that points to that Space. Set the standard `KUBECONFIG` environment variable and `E2E_STORAGE_CLASS` to the existing class name. Chainsaw creates a random ephemeral namespace for each test and cleans it up afterward. The suite does not install the driver or create, modify, or delete the shared StorageClass or Space.
+Run the local Chainsaw tests only against an authorized cluster with the driver already installed and a pre-created NFS Space. The multi-node RWX and expansion tests use an existing StorageClass (`E2E_STORAGE_CLASS`) and need at least three schedulable nodes. The squash-policy test derives temporary StorageClasses from that existing class. Chainsaw creates an ephemeral namespace for each scenario. The tests do not install the driver or modify the Space or existing StorageClass.
 
-Set the kubeconfig path and existing StorageClass name:
+To run the full suite, set `KUBECONFIG`, `E2E_STORAGE_CLASS`, and the scenario-specific API inputs documented below:
 
 ```sh
 KUBECONFIG=/path/to/test.kubeconfig E2E_STORAGE_CLASS=<storage-class-name> mise run e2e-test
@@ -275,6 +275,20 @@ mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/online-expansion
 ```
 
 The test uses a Chainsaw-owned ephemeral namespace and never changes the StorageClass or Space. A YAML-anchored cleanup operation removes all test files and verifies the filesystem root is empty. The same operation runs on success and from the test-level catch. If the bound claim has no ready cleanup mount, it reapplies the existing cleanup Pod manifest. Cleanup errors propagate; Chainsaw owns namespace and PVC teardown, with no custom finalizer.
+
+### Filesystem squash policies
+
+This test uses temporary StorageClasses and RWX PVCs to verify `none`, `root_squash`, and `all_squash`. Use a Space that admits the cluster and a driver configured with `space` access-policy mode. The temporary classes reuse the CSI parameters from `E2E_STORAGE_CLASS` and override only the test tag and squash policy.
+
+The test reads each provisioned filesystem's access policy from the API. Set `KUBECONFIG`, the full `LINODE_URL` including any version path, and a `LINODE_TOKEN` that can read NFS filesystem access policies. `LINODE_CA` is optional for a private CA.
+
+Run the three cases:
+
+```sh
+mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/filesystem-squash
+```
+
+The focused test uses `E2E_STORAGE_CLASS` only as a template; it does not provision into that class.
 
 ## 🧷 CSI sanity
 

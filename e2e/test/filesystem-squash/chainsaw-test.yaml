@@ -1,0 +1,57 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: filesystem-squash
+spec:
+  description: Verify the backend squash policy and NFS write and chown behavior for none, root_squash, and all_squash.
+  template: true
+  scenarios:
+    - bindings:
+        - name: requestedPolicy
+          value: none
+    - bindings:
+        - name: requestedPolicy
+          value: root_squash
+    - bindings:
+        - name: requestedPolicy
+          value: all_squash
+  bindings:
+    - name: sourceStorageClass
+      value: (env('E2E_STORAGE_CLASS'))
+    - name: expectedPolicy
+      value: '({squash_policy: $requestedPolicy, enabled: `true`})'
+    - name: firstNonRootOwner
+      value: '12345:23456'
+    - name: secondNonRootOwner
+      value: '12346:23457'
+  steps:
+    - name: provision the filesystem and verify its policy
+      use:
+        template: provision-and-check.yaml
+    - name: verify data-plane identity and scrub the fixtures
+      description: Check root chown and file ownership from root and fixed non-root writers, then scrub the fixtures before PVC teardown.
+      try:
+        - create:
+            file: workload.yaml
+        - description: Require successful write, chown, ownership checks, and fixture cleanup.
+          wait:
+            apiVersion: v1
+            kind: Pod
+            name: chainsaw-squash-workload
+            namespace: ($namespace)
+            for:
+              jsonPath:
+                path: '{.status.phase}'
+                value: Succeeded
+      catch:
+        - describe:
+            apiVersion: v1
+            kind: Pod
+            name: chainsaw-squash-workload
+            namespace: ($namespace)
+        - podLogs:
+            name: chainsaw-squash-workload
+            namespace: ($namespace)
+            container: squash-checks
+            tail: 40
+            timeout: 10s

@@ -1,0 +1,109 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: StepTemplate
+metadata:
+  name: provision-and-check-squash-policy
+spec:
+  bindings:
+    - name: sourceClass
+      value: (x_k8s_get($client, 'storage.k8s.io/v1', 'StorageClass', '', $sourceStorageClass))
+    - name: storageClass
+      value: (join('-', ['chainsaw-squash', $namespace]))
+    - name: classParameters
+      value: >-
+        (merge($sourceClass.parameters,
+        {"linodenfs.csi.linode.com/tags": $namespace,
+        "linodenfs.csi.linode.com/filesystem-root-squash": $requestedPolicy}))
+  try:
+    - description: Validate the API target.
+      script:
+        shell: bash
+        content: |
+          set -eu
+          : "${LINODE_TOKEN:?Select the Linode account and export its API token}"
+          if [[ "${LINODE_URL:-}" != https://* ]]; then
+            echo 'Set an HTTPS LINODE_URL' >&2
+            exit 1
+          fi
+        check:
+          ($error): ~
+    - create:
+        resource:
+          apiVersion: storage.k8s.io/v1
+          kind: StorageClass
+          metadata:
+            name: ($storageClass)
+          provisioner: linodenfs.csi.linode.com
+          parameters: ($classParameters)
+          reclaimPolicy: Delete
+          volumeBindingMode: Immediate
+    - create:
+        resource:
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata:
+            name: chainsaw-squash
+          spec:
+            storageClassName: ($storageClass)
+            accessModes: [ReadWriteMany]
+            resources:
+              requests:
+                storage: 10Gi
+    - wait:
+        timeout: 10m
+        apiVersion: v1
+        kind: PersistentVolumeClaim
+        name: chainsaw-squash
+        namespace: ($namespace)
+        for:
+          jsonPath:
+            path: '{.status.phase}'
+            value: Bound
+    - description: Check the claim's active inherited policy and empty Linode ACL.
+      script:
+        shell: bash
+        timeout: 30s
+        bindings:
+          - name: claim
+            value: (x_k8s_get($client, 'v1', 'PersistentVolumeClaim', $namespace, 'chainsaw-squash'))
+          - name: pv
+            value: (x_k8s_get($client, 'v1', 'PersistentVolume', '', $claim.spec.volumeName))
+        env:
+          - name: VOLUME_HANDLE
+            value: ($pv.spec.csi.volumeHandle)
+        content: |
+          set -euo pipefail
+          if [[ ! "$VOLUME_HANDLE" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; then
+            echo 'expected a SPACE_ID/FILESYSTEM_ID handle' >&2
+            exit 2
+          fi
+          space_id=${VOLUME_HANDLE%/*}
+          filesystem_id=${VOLUME_HANDLE#*/}
+          case "$LINODE_TOKEN" in
+            *$'\r'*|*$'\n'*) echo 'LINODE_TOKEN must not contain line breaks' >&2; exit 2 ;;
+          esac
+          # Keep the token out of argv and out of the curl child environment.
+          token_config=${LINODE_TOKEN//\\/\\\\}
+          token_config=${token_config//\"/\\\"}
+          unset LINODE_TOKEN
+          curl_options=(--fail --silent --show-error --proto '=https' --connect-timeout 10 --max-time 15)
+          if [[ -n "${LINODE_CA:-}" ]]; then
+            curl_options+=(--cacert "$LINODE_CA")
+          fi
+          url="${LINODE_URL%/}/nfs/spaces/${space_id}/filesystems/${filesystem_id}/access-policy"
+          printf 'header = "Authorization: Bearer %s"\n' "$token_config" |
+            curl -q "${curl_options[@]}" --config - "$url" |
+            yq -e -p=json -o=json -I=0 'select(tag == "!!map") | {"filesystem_id": .filesystem_id, "squash_policy": .squash_policy, "enabled": .enabled, "inherit": .inherit, "linode_acl_empty": ((.linode_acl | length) == 0), "status": .status}'
+        check:
+          ($error): ~
+          (json_parse($stdout || '{}').filesystem_id): (to_number(split($pv.spec.csi.volumeHandle, '/')[1]))
+          (json_parse($stdout || '{}').squash_policy): ($expectedPolicy.squash_policy)
+          (json_parse($stdout || '{}').enabled): ($expectedPolicy.enabled)
+          (json_parse($stdout || '{}').status): active
+          (json_parse($stdout || '{}').inherit): true
+          (json_parse($stdout || '{}').linode_acl_empty): true
+  catch:
+    - describe:
+        apiVersion: v1
+        kind: PersistentVolumeClaim
+        name: chainsaw-squash
+        namespace: ($namespace)
