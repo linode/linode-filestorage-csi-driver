@@ -236,9 +236,9 @@ Things worth deliberately breaking while you are in here, because each one exerc
 
 ## 🪚 Chainsaw storage E2E
 
-This local Chainsaw suite tests real Linode NFS volumes. Run it only against an authorized cluster with the driver already installed, at least three schedulable nodes, a pre-created Space, and a StorageClass that points to that Space. Set the standard `KUBECONFIG` environment variable and `E2E_STORAGE_CLASS` to the existing class name. Chainsaw creates a random ephemeral namespace for each test and cleans it up afterward. The suite does not install the driver or create, modify, or delete the shared StorageClass or Space.
+Run this suite only on an authorized cluster with the driver installed and at least three schedulable nodes. Use an existing StorageClass that points to an existing Space. Chainsaw creates and deletes a namespace for each test. It leaves the StorageClass and Space unchanged.
 
-Set the kubeconfig path and existing StorageClass name:
+Set `KUBECONFIG` to the cluster's kubeconfig path. Set `E2E_STORAGE_CLASS` to the StorageClass name:
 
 ```sh
 KUBECONFIG=/path/to/test.kubeconfig E2E_STORAGE_CLASS=<storage-class-name> mise run e2e-test
@@ -266,11 +266,15 @@ Run the focused scenario with the same `KUBECONFIG` and `E2E_STORAGE_CLASS` sett
 mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/rox-shared-file
 ```
 
-Use the chart's default `space` access policy mode (`attachRequired: false`) and an existing Linode NFS StorageClass with `Immediate` binding and `Delete` reclaim policy. The cluster needs three schedulable nodes with distinct `kubernetes.io/hostname` values and working NFS access to the Space. The test runner needs permission to manage test namespaces, Pods, ConfigMaps, and PVCs, and to exec into the test's reader Pod. Use a new Chainsaw-managed namespace, not `--namespace` targeting an existing one.
+Use `space` access policy mode (`attachRequired: false`). The StorageClass must use `Immediate` binding and the `Delete` reclaim policy. The three nodes need distinct `kubernetes.io/hostname` values and NFS access to the Space. The runner needs permission to manage test namespaces, Pods, and PVCs. It also needs `pods/exec` access. Let Chainsaw create the namespace. Do not use `--namespace` to select an existing namespace.
 
-The scenario provisions one filesystem through a single `ReadWriteMany` PVC and seeds per-reader fixture files through a writable Pod. Three reader Pods use that PVC with `readOnly: true` only on their container volume mounts; required pod anti-affinity places them on distinct nodes. Each verifies its fixture, attempts create, modify, and delete against separate paths, requires a read-only filesystem error for each, and checks that the fixture bytes remain unchanged. The fixture permissions allow the operations on a writable mount. A second writable Pod on one reader's node creates, reads, and deletes a probe file. That reader repeats its checks while the writable Pod is still mounted.
+1. A writer seeds files on one `ReadWriteMany` PVC.
+2. Three Pods on separate nodes mount the same PVC with `readOnly: true` on their container mounts. Each Pod reads the files and tries to create, modify, and delete files on separate paths. The permissions allow these operations, but the mount must reject them. The files must stay unchanged.
+3. A second writer creates, reads, and deletes a file on one reader's node. That reader repeats its checks while the second writer stays mounted.
 
-Chainsaw attempts to remove the reader and probe Pods, then releases the seed writer's scrub gate even if a Pod could not be removed. The writer removes the fixture and checks that the filesystem root is empty before PVC teardown; the backend cannot reclaim a nonempty filesystem. For live runs, record the test PV's backend filesystem identity and confirm that filesystem is absent after PVC teardown. See [filesystem deletion recovery](./troubleshooting.md#filesystem-still-contains-data-or-directories).
+Chainsaw tries to delete the readers and the second writer. It then runs a cleanup command in the first writer, even if a Pod deletion fails. The command deletes the test files and checks that the filesystem is empty before PVC deletion. The backend cannot delete a nonempty filesystem.
+
+During a live run, record the filesystem ID from the PV. After PVC deletion, check that the backend no longer lists the filesystem. See [filesystem deletion recovery](./troubleshooting.md#filesystem-still-contains-data-or-directories).
 
 ### Online PVC expansion
 

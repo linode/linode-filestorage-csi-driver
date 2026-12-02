@@ -20,16 +20,14 @@ spec:
       image: busybox:1.37.0
       workingDir: /data
       command: [sh, -ec]
-      env:
-        - name: POD_NAME
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.name
       args:
         - |
-          timeout -s KILL 45 sh /commands/io.sh verify "$POD_NAME"
+          timeout -s KILL 45 sh -ec "$1" sh "$2"
           touch /tmp/verified
           exec tail -f /dev/null
+        - sh
+        - ($readerCheck)
+        - ($consumer)
       readinessProbe:
         exec:
           command: [test, -f, /tmp/verified]
@@ -37,12 +35,7 @@ spec:
         - name: data
           mountPath: /data
           readOnly: true
-        - name: commands
-          mountPath: /commands
   volumes:
     - name: data
       persistentVolumeClaim:
         claimName: rox-owner
-    - name: commands
-      configMap:
-        name: rox-commands
