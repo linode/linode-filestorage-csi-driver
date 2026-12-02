@@ -35,6 +35,8 @@ type fakeSanityLinodeClient struct {
 	nextFilesystemID int
 	quotas           map[int]linodego.NFSQuota
 	nextQuotaID      int
+	snapshots        map[int]linodego.NFSSnapshot
+	nextSnapshotID   int
 }
 
 func newFakeSanityLinodeClient() *fakeSanityLinodeClient {
@@ -62,6 +64,8 @@ func newFakeSanityLinodeClient() *fakeSanityLinodeClient {
 		nextFilesystemID: fakeSanityFilesystemStartID,
 		quotas:           make(map[int]linodego.NFSQuota),
 		nextQuotaID:      20000,
+		snapshots:        make(map[int]linodego.NFSSnapshot),
+		nextSnapshotID:   30000,
 	}
 }
 
@@ -237,7 +241,7 @@ func (c *fakeSanityLinodeClient) DeleteNFSFilesystem(_ context.Context, spaceID,
 			delete(c.quotas, quotaID)
 		}
 	}
-	// TODO: Delete snapshots with their filesystem when upstream linodego exposes the NFS snapshot API.
+	delete(c.snapshots, filesystemID)
 	return nil
 }
 
@@ -262,8 +266,23 @@ func (c *fakeSanityLinodeClient) GetNFSFilesystemAccessPolicy(_ context.Context,
 	return &result, nil
 }
 
-// Filesystem policy updates follow the same asynchronous update contract as
-// space policy updates.
+func (c *fakeSanityLinodeClient) WaitForNFSFilesystemAccessPolicyStatus(_ context.Context, spaceID, filesystemID int, status linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, err := c.filesystemLocked(spaceID, filesystemID); err != nil {
+		return nil, err
+	}
+	policy := c.filesystemPolicy[filesystemID]
+	if policy.Status != linodego.NFSAccessPolicyStatusActive {
+		return nil, fakeSanityInvalid("NFS filesystem access policy %d is not active", filesystemID)
+	}
+	if status != linodego.NFSAccessPolicyStatusActive {
+		return nil, fakeSanityInvalid("NFS filesystem access policy status %q is not supported", status)
+	}
+	result := cloneSanityFilesystemPolicy(&policy)
+	return &result, nil
+}
+
 func (c *fakeSanityLinodeClient) UpdateNFSFilesystemAccessPolicy(_ context.Context, spaceID, filesystemID int, opts linodego.NFSFilesystemAccessPolicyUpdateOptions) (*linodego.NFSFilesystemAccessPolicy, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -274,18 +293,15 @@ func (c *fakeSanityLinodeClient) UpdateNFSFilesystemAccessPolicy(_ context.Conte
 		return nil, err
 	}
 	policy := c.filesystemPolicy[filesystemID]
-	if opts.Inherit != nil {
-		policy.Inherit = *opts.Inherit
-	}
 	if opts.Enabled != nil {
 		policy.Enabled = *opts.Enabled
+	}
+	if opts.Inherit != nil {
+		policy.Inherit = *opts.Inherit
 	}
 	if opts.LinodeIDs != nil {
 		policy.LinodeACL = make([]linodego.NFSFilesystemAccessPolicyLinode, 0, len(*opts.LinodeIDs))
 		for _, linodeID := range *opts.LinodeIDs {
-			if linodeID != sanityNodeID {
-				return nil, fakeSanityNotFound("Linode instance", linodeID)
-			}
 			policy.LinodeACL = append(policy.LinodeACL, linodego.NFSFilesystemAccessPolicyLinode{ID: linodeID})
 		}
 	}
@@ -295,31 +311,13 @@ func (c *fakeSanityLinodeClient) UpdateNFSFilesystemAccessPolicy(_ context.Conte
 	if opts.Protocols != nil {
 		policy.Protocols = append([]linodego.NFSProtocolVersion(nil), (*opts.Protocols)...)
 	}
-	policy.Status = linodego.NFSAccessPolicyStatusUpdating
+	policy.Status = linodego.NFSAccessPolicyStatusActive
 	policy.Updated = sanityNow()
 	c.filesystemPolicy[filesystemID] = policy
 	result := cloneSanityFilesystemPolicy(&policy)
 	return &result, nil
 }
 
-func (c *fakeSanityLinodeClient) WaitForNFSFilesystemAccessPolicyStatus(_ context.Context, spaceID, filesystemID int, status linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error) {
-	if status != linodego.NFSAccessPolicyStatusActive {
-		return nil, fakeSanityInvalid("NFS filesystem access policy is only available in active status")
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, err := c.filesystemLocked(spaceID, filesystemID); err != nil {
-		return nil, err
-	}
-	policy := c.filesystemPolicy[filesystemID]
-	policy.Status = linodego.NFSAccessPolicyStatusActive
-	c.filesystemPolicy[filesystemID] = policy
-	result := cloneSanityFilesystemPolicy(&policy)
-	return &result, nil
-}
-
-// TODO: Restore the NFS snapshot fake when upstream linodego exposes the API.
-/*
 func (c *fakeSanityLinodeClient) ListNFSSnapshots(_ context.Context, spaceID, filesystemID int, _ *linodego.ListOptions) ([]linodego.NFSSnapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -387,7 +385,6 @@ func (c *fakeSanityLinodeClient) CreateNFSSnapshot(_ context.Context, spaceID, f
 		Locked:       opts.Locked != nil && *opts.Locked,
 		Source:       linodego.NFSSnapshotSourceManual,
 		SizeBytes:    0,
-		Tags:         cloneSanityStrings(opts.Tags),
 	}
 	c.nextSnapshotID++
 	c.snapshots[snapshot.ID] = snapshot
@@ -407,6 +404,21 @@ func (c *fakeSanityLinodeClient) WaitForNFSSnapshotStatus(_ context.Context, spa
 	}
 	snapshot.Status = linodego.NFSSnapshotStatusActive
 	snapshot.SizeBytes = fakeSanityFilesystemCapacity
+	c.snapshots[snapshotID] = snapshot
+	result := cloneSanitySnapshot(&snapshot)
+	return &result, nil
+}
+
+func (c *fakeSanityLinodeClient) UpdateNFSSnapshot(_ context.Context, spaceID, filesystemID, snapshotID int, opts linodego.NFSSnapshotUpdateOptions) (*linodego.NFSSnapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	snapshot, err := c.snapshotLocked(spaceID, filesystemID, snapshotID)
+	if err != nil {
+		return nil, err
+	}
+	if opts.Locked != nil {
+		snapshot.Locked = *opts.Locked
+	}
 	c.snapshots[snapshotID] = snapshot
 	result := cloneSanitySnapshot(&snapshot)
 	return &result, nil
@@ -437,20 +449,14 @@ func (c *fakeSanityLinodeClient) CloneNFSSnapshot(_ context.Context, spaceID, fi
 	if opts.Label == "" {
 		return nil, fakeSanityInvalid("NFS filesystem label is required")
 	}
-	if opts.Region != sanityRegion {
-		return nil, fakeSanityInvalid("NFS filesystem region must be %q", sanityRegion)
-	}
 	targetSpaceID := spaceID
 	if opts.SpaceID != nil {
-		if *opts.SpaceID == nil {
-			return nil, fakeSanityInvalid("NFS filesystem clone space ID is invalid")
-		}
-		targetSpaceID = **opts.SpaceID
+		targetSpaceID = *opts.SpaceID
 	}
 	if err := c.requireSpaceLocked(targetSpaceID); err != nil {
 		return nil, err
 	}
-	if opts.SizeGib != nil && (*opts.SizeGib == nil || **opts.SizeGib <= 0) {
+	if opts.SizeGib != nil && *opts.SizeGib <= 0 {
 		return nil, fakeSanityInvalid("NFS filesystem clone size must be positive")
 	}
 	name := fakeSanityFilesystemName(targetSpaceID, opts.Label)
@@ -463,8 +469,13 @@ func (c *fakeSanityLinodeClient) CloneNFSSnapshot(_ context.Context, spaceID, fi
 		return &result, nil
 	}
 	protocols := []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4}
+	capacityBytes := fakeSanityFilesystemCapacity
+	if opts.SizeGib != nil {
+		capacityBytes = int64(*opts.SizeGib) << 30
+	}
+	maxCapacityBytes := capacityBytes
 	filesystem := newSanityFilesystem(c.nextFilesystemID, targetSpaceID, linodego.NFSFilesystemCreateOptions{
-		Label: opts.Label, Region: opts.Region, ProtocolVersions: &protocols, Tags: opts.Tags,
+		Label: opts.Label, Region: sanityRegion, MaxCapacityBytes: &maxCapacityBytes, ProtocolVersions: &protocols, Tags: opts.Tags,
 	}, &snapshotID)
 	deactivateSanityFilesystem(&filesystem)
 	c.nextFilesystemID++
@@ -474,7 +485,6 @@ func (c *fakeSanityLinodeClient) CloneNFSSnapshot(_ context.Context, spaceID, fi
 	result := cloneSanityFilesystem(&filesystem)
 	return &result, nil
 }
-*/
 
 func (c *fakeSanityLinodeClient) requireSpaceLocked(spaceID int) error {
 	if spaceID != c.space.ID {
@@ -513,8 +523,6 @@ func (c *fakeSanityLinodeClient) createSanityRootQuotaLocked(filesystem *linodeg
 	c.nextQuotaID++
 }
 
-// TODO: Restore this NFS snapshot helper when upstream linodego exposes the API.
-/*
 func (c *fakeSanityLinodeClient) snapshotLocked(spaceID, filesystemID, snapshotID int) (linodego.NFSSnapshot, error) {
 	if _, err := c.filesystemLocked(spaceID, filesystemID); err != nil {
 		return linodego.NFSSnapshot{}, err
@@ -525,7 +533,6 @@ func (c *fakeSanityLinodeClient) snapshotLocked(spaceID, filesystemID, snapshotI
 	}
 	return snapshot, nil
 }
-*/
 
 // These checks mirror the API's currently supported filesystem-create values so
 // the fake rejects requests production would reject.
@@ -626,13 +633,9 @@ func sanityFilesystemCreateCompatible(filesystem *linodego.NFSFilesystem, opts l
 		slices.Equal(filesystem.Tags, cloneSanityStrings(opts.Tags))
 }
 
-// TODO: Restore this NFS snapshot helper when upstream linodego exposes the API.
-/*
 func sanitySnapshotCloneCompatible(filesystem *linodego.NFSFilesystem, snapshotID int, opts linodego.NFSSnapshotCloneOptions) bool {
-	return filesystem.SourceSnapshotID != nil && *filesystem.SourceSnapshotID == snapshotID &&
-		filesystem.Region == opts.Region && slices.Equal(filesystem.Tags, cloneSanityStrings(opts.Tags))
+	return filesystem.SourceSnapshotID != nil && *filesystem.SourceSnapshotID == snapshotID && slices.Equal(filesystem.Tags, cloneSanityStrings(opts.Tags))
 }
-*/
 
 func fakeSanityFilesystemName(spaceID int, label string) string {
 	return fmt.Sprintf("%d/%s", spaceID, label)
@@ -691,17 +694,13 @@ func cloneSanityQuota(quota *linodego.NFSQuota) linodego.NFSQuota {
 	return result
 }
 
-// TODO: Restore this NFS snapshot helper when upstream linodego exposes the API.
-/*
 func cloneSanitySnapshot(snapshot *linodego.NFSSnapshot) linodego.NFSSnapshot {
 	result := *snapshot
 	result.Created = cloneSanityTime(snapshot.Created)
-	result.Expiration = cloneSanityTime(snapshot.Expiration)
+	result.Expiry = cloneSanityTime(snapshot.Expiry)
 	result.PolicyID = cloneSanityInt(snapshot.PolicyID)
-	result.Tags = append([]string(nil), snapshot.Tags...)
 	return result
 }
-*/
 
 func cloneSanitySpacePolicy(policy *linodego.NFSSpaceAccessPolicy) linodego.NFSSpaceAccessPolicy {
 	result := *policy

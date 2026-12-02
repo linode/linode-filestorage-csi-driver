@@ -27,8 +27,7 @@ var (
 	errInvalidMTLSMode            = status.Error(codes.InvalidArgument, "invalid mtls-mode value, must be one of: required, optional, disabled")
 	errLinodeClientNotFound       = errors.New("linode client not found or is nil")
 	ErrTokenRequired              = errors.New("linode token required for controller role")
-	// TODO: Restore the snapshot error when the NFS snapshot API is available.
-	// errNoSnapshotName = status.Error(codes.InvalidArgument, "snapshot name is required")
+	errNoSnapshotName             = status.Error(codes.InvalidArgument, "snapshot name is required")
 )
 
 // Operation messages passed to linodeError, which maps the cause to a gRPC code.

@@ -1,7 +1,13 @@
 package util
 
-// TODO: Restore NFS snapshot helpers when upstream linodego exposes the API.
-/*
+import (
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
 func ParseTimestamp(timestamp *time.Time) (*timestamppb.Timestamp, error) {
 	// ptypes.TimestampProto is deprecated; use timestamppb.New
 	tp := timestamppb.New(*timestamp)
@@ -13,4 +19,3 @@ func ParseTimestamp(timestamp *time.Time) (*timestamppb.Timestamp, error) {
 	}
 	return tp, nil
 }
-*/

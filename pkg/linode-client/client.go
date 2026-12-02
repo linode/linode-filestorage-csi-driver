@@ -32,13 +32,13 @@ type LinodeClient interface {
 	UpdateNFSFilesystemAccessPolicy(ctx context.Context, spaceID int, filesystemID int, opts linodego.NFSFilesystemAccessPolicyUpdateOptions) (*linodego.NFSFilesystemAccessPolicy, error)
 	WaitForNFSFilesystemAccessPolicyStatus(ctx context.Context, spaceID int, filesystemID int, status linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error)
 
-	// TODO: Restore NFS snapshot methods when upstream linodego exposes the API.
-	// ListNFSSnapshots(ctx context.Context, spaceID int, filesystemID int, opts *linodego.ListOptions) ([]linodego.NFSSnapshot, error)
-	// GetNFSSnapshot(ctx context.Context, spaceID int, filesystemID int, snapshotID int) (*linodego.NFSSnapshot, error)
-	// CreateNFSSnapshot(ctx context.Context, spaceID int, filesystemID int, opts linodego.NFSSnapshotCreateOptions) (*linodego.NFSSnapshot, error)
-	// WaitForNFSSnapshotStatus(ctx context.Context, spaceID int, filesystemID int, snapshotID int, status linodego.NFSSnapshotStatus) (*linodego.NFSSnapshot, error)
-	// DeleteNFSSnapshot(ctx context.Context, spaceID int, filesystemID int, snapshotID int) error
-	// CloneNFSSnapshot(ctx context.Context, spaceID int, filesystemID int, snapshotID int, opts linodego.NFSSnapshotCloneOptions) (*linodego.NFSFilesystem, error)
+	ListNFSSnapshots(ctx context.Context, spaceID int, filesystemID int, opts *linodego.ListOptions) ([]linodego.NFSSnapshot, error)
+	GetNFSSnapshot(ctx context.Context, spaceID int, filesystemID int, snapshotID int) (*linodego.NFSSnapshot, error)
+	CreateNFSSnapshot(ctx context.Context, spaceID int, filesystemID int, opts linodego.NFSSnapshotCreateOptions) (*linodego.NFSSnapshot, error)
+	UpdateNFSSnapshot(ctx context.Context, spaceID int, filesystemID int, snapshotID int, opts linodego.NFSSnapshotUpdateOptions) (*linodego.NFSSnapshot, error)
+	DeleteNFSSnapshot(ctx context.Context, spaceID int, filesystemID int, snapshotID int) error
+	WaitForNFSSnapshotStatus(ctx context.Context, spaceID int, filesystemID int, snapshotID int, status linodego.NFSSnapshotStatus) (*linodego.NFSSnapshot, error)
+	CloneNFSSnapshot(ctx context.Context, spaceID int, filesystemID int, snapshotID int, opts linodego.NFSSnapshotCloneOptions) (*linodego.NFSFilesystem, error)
 }
 
 var _ LinodeClient = (*linodego.Client)(nil)

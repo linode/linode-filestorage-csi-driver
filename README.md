@@ -81,11 +81,8 @@ For background on Kubernetes CSI, see the [Kubernetes CSI documentation](https:/
 - **Mounts over NFSv4.** The node plugin mounts filesystem DNS name at the kubelet staging path, then bind-mounts it into each pod.
 - **Reports usage.** `NodeGetVolumeStats` reports byte and inode usage read from the mounted filesystem.
 - **Volume expansion** supports capacity increases through the NFS filesystem's root quota.
-
-### Current Limitations:
-
-- **Volume cloning** is planned, through snapshots, but not available yet.
-- **Snapshots and restores** are planned, but not available yet.
+- **Volume cloning** through snapshots
+- **Snapshots and restores**
 
 ## 🧭 Before you begin
 

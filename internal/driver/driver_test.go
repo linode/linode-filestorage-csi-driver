@@ -75,6 +75,7 @@ func TestControllerServiceCapabilitiesByAccessPolicyMode(t *testing.T) {
 				csi.ControllerServiceCapability_RPC_CREATE_DELETE_VOLUME,
 				csi.ControllerServiceCapability_RPC_GET_VOLUME,
 				csi.ControllerServiceCapability_RPC_EXPAND_VOLUME,
+				csi.ControllerServiceCapability_RPC_CREATE_DELETE_SNAPSHOT,
 			},
 		},
 		{
@@ -84,6 +85,7 @@ func TestControllerServiceCapabilitiesByAccessPolicyMode(t *testing.T) {
 				csi.ControllerServiceCapability_RPC_CREATE_DELETE_VOLUME,
 				csi.ControllerServiceCapability_RPC_GET_VOLUME,
 				csi.ControllerServiceCapability_RPC_EXPAND_VOLUME,
+				csi.ControllerServiceCapability_RPC_CREATE_DELETE_SNAPSHOT,
 				csi.ControllerServiceCapability_RPC_PUBLISH_UNPUBLISH_VOLUME,
 			},
 		},
@@ -224,6 +226,7 @@ func assertControllerDriverSetup(t *testing.T, driver *LinodeDriver) {
 		csi.ControllerServiceCapability_RPC_CREATE_DELETE_VOLUME,
 		csi.ControllerServiceCapability_RPC_GET_VOLUME,
 		csi.ControllerServiceCapability_RPC_EXPAND_VOLUME,
+		csi.ControllerServiceCapability_RPC_CREATE_DELETE_SNAPSHOT,
 	}
 	if len(driver.controllerCaps) != len(wantControllerCaps) {
 		t.Fatalf("unexpected controller cap count: %d", len(driver.controllerCaps))

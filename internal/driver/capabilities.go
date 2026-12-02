@@ -47,8 +47,7 @@ func controllerServiceCapabilities(accessPolicyMode AccessPolicyMode) []*csi.Con
 		csi.ControllerServiceCapability_RPC_CREATE_DELETE_VOLUME,
 		csi.ControllerServiceCapability_RPC_GET_VOLUME,
 		csi.ControllerServiceCapability_RPC_EXPAND_VOLUME,
-		// TODO: Advertise CREATE_DELETE_SNAPSHOT when upstream linodego exposes the NFS snapshot API.
-		// csi.ControllerServiceCapability_RPC_CREATE_DELETE_SNAPSHOT,
+		csi.ControllerServiceCapability_RPC_CREATE_DELETE_SNAPSHOT,
 	}
 	if accessPolicyMode == AccessPolicyModeNode {
 		capabilities = append(capabilities, csi.ControllerServiceCapability_RPC_PUBLISH_UNPUBLISH_VOLUME)

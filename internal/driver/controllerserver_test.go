@@ -2,27 +2,31 @@ package driver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
 	"go.uber.org/mock/gomock"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/linode/linode-filestorage-csi-driver/mocks"
+	linodeclient "github.com/linode/linode-filestorage-csi-driver/pkg/linode-client"
 	"github.com/linode/linode-filestorage-csi-driver/pkg/util"
 )
 
 const testVolumeID = "123/456"
 
-// TODO: Restore the snapshot timestamp and its time/timestamppb imports when snapshot tests are re-enabled.
-// var timestamp = new(time.Now())
+var timestamp = new(time.Now())
 
 type controllerTestEnv struct {
 	client *mocks.MockLinodeClient
@@ -160,77 +164,72 @@ func TestCreateVolumeSuccessCases(t *testing.T) {
 				})
 			},
 		},
-		// TODO: Restore snapshot clone tests when upstream linodego exposes the NFS snapshot API.
-		/*
-			{
-				name: "lowercases an uppercase name when cloning a snapshot",
-				request: &csi.CreateVolumeRequest{
-					Name:          "Sanity-TEST-Restore",
-					CapacityRange: &csi.CapacityRange{RequiredBytes: 3 * 1024 * 1024 * 1024},
-					Parameters: map[string]string{
-						storageClassParamSpaceID: "1123",
-						storageClassParamTags:    "tag-a",
-					},
-					VolumeCapabilities: []*csi.VolumeCapability{mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER)},
-					VolumeContentSource: &csi.VolumeContentSource{
-						Type: &csi.VolumeContentSource_Snapshot{
-							Snapshot: &csi.VolumeContentSource_SnapshotSource{
-								SnapshotId: "123/4567/890",
-							},
+		{
+			name: "lowercases an uppercase name when cloning a snapshot",
+			request: &csi.CreateVolumeRequest{
+				Name:          "Sanity-TEST-Restore",
+				CapacityRange: &csi.CapacityRange{RequiredBytes: 3 * 1024 * 1024 * 1024},
+				Parameters: map[string]string{
+					storageClassParamSpaceID: "1123",
+					storageClassParamTags:    "tag-a",
+				},
+				VolumeCapabilities: []*csi.VolumeCapability{mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER)},
+				VolumeContentSource: &csi.VolumeContentSource{
+					Type: &csi.VolumeContentSource_Snapshot{
+						Snapshot: &csi.VolumeContentSource_SnapshotSource{
+							SnapshotId: "123/4567/890",
 						},
 					},
 				},
-				setup: func(t *testing.T, env controllerTestEnv) {
-					t.Helper()
-					filesystemOptions := mustListOptionsForExactFields(t, map[string]string{"label": "sanity-test-restore", "region": "us-east"})
-					expectRegion(env)
-					env.client.EXPECT().GetNFSSpace(gomock.Any(), 1123).Return(&linodego.NFSSpace{ID: 1123}, nil)
-					env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 1123, gomock.Eq(filesystemOptions)).Return(nil, nil)
-					cloneFilesystem := env.client.EXPECT().CloneNFSSnapshot(gomock.Any(), 123, 4567, 890, linodego.NFSSnapshotCloneOptions{
-						Label:   "sanity-test-restore",
-						Region:  "us-east",
-						SpaceID: new(new(1123)),
-						Tags:    new([]string{"tag-a"}),
-					}).Return(&linodego.NFSFilesystem{
-						ID:               890,
-						SourceSnapshotID: new(890),
-						SpaceID:          1123,
-						Label:            "sanity-test-restore",
-						Region:           "us-east",
-						Status:           linodego.NFSFilesystemStatusCreating,
-					}, nil)
-					waitForFilesystem := env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 1123, 890, linodego.NFSFilesystemStatusActive).Return(&linodego.NFSFilesystem{
-						ID:               890,
-						SourceSnapshotID: new(890),
-						SpaceID:          1123,
-						MountTargetFQDN:  new("prod-7b.nfs.us-east.linode.com:/sanity-test-restore-315"),
-						Label:            "sanity-test-restore",
-						Region:           "us-east",
-						Status:           linodego.NFSFilesystemStatusActive,
-						Tags:             []string{"tag-a"},
-					}, nil)
-					spacePolicyCalls := expectSpaceVPCAssociation(env, 1123, "space-policy", 123456, linodego.NFSMTLSModeOptional)
-					gomock.InOrder(
-						cloneFilesystem,
-						waitForFilesystem,
-						spacePolicyCalls[0],
-						spacePolicyCalls[1],
-						spacePolicyCalls[2],
-					)
-				},
-				assert: func(t *testing.T, response *csi.CreateVolumeResponse) {
-					t.Helper()
-					assertCreateVolumeResponse(t, response, "1123/890", 3*1024*1024*1024, map[string]string{
-						volumeContextSpaceID:       "1123",
-						volumeContextFilesystemID:  "890",
-						volumeContextMountTarget:   "prod-7b.nfs.us-east.linode.com:/sanity-test-restore-315",
-						volumeContextMountTargetIPs: "",
-						volumeContextRegion:        "us-east",
-						volumeContextSpaceMTLSMode: string(linodego.NFSMTLSModeOptional),
-					})
-				},
 			},
-		*/
+			setup: func(t *testing.T, env controllerTestEnv) {
+				t.Helper()
+				filesystemOptions := mustListOptionsForExactFields(t, map[string]string{"label": "sanity-test-restore", "region": "us-east"})
+				expectRegion(env)
+				env.client.EXPECT().GetNFSSpace(gomock.Any(), 1123).Return(&linodego.NFSSpace{ID: 1123}, nil)
+				expectSpacePolicy(env, 1123, "space-policy", linodego.NFSMTLSModeOptional)
+				env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 1123, gomock.Eq(filesystemOptions)).Return(nil, nil)
+				cloneFilesystem := env.client.EXPECT().CloneNFSSnapshot(gomock.Any(), 123, 4567, 890, linodego.NFSSnapshotCloneOptions{
+					Label:   "sanity-test-restore",
+					SpaceID: new(1123),
+					SizeGib: new(3),
+					Tags:    new([]string{"tag-a"}),
+				}).Return(&linodego.NFSFilesystem{
+					ID:               890,
+					SourceSnapshotID: new(890),
+					SpaceID:          1123,
+					Label:            "sanity-test-restore",
+					Region:           "us-east",
+					Status:           linodego.NFSFilesystemStatusCreating,
+				}, nil)
+				waitForFilesystem := env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 1123, 890, linodego.NFSFilesystemStatusActive).Return(&linodego.NFSFilesystem{
+					ID:               890,
+					SourceSnapshotID: new(890),
+					SpaceID:          1123,
+					MountTargetFQDN:  new("prod-7b.nfs.us-east.linode.com:/sanity-test-restore-315"),
+					Label:            "sanity-test-restore",
+					Region:           "us-east",
+					Status:           linodego.NFSFilesystemStatusActive,
+					Tags:             []string{"tag-a"},
+					MaxCapacityBytes: 3 * 1024 * 1024 * 1024,
+				}, nil)
+				gomock.InOrder(
+					cloneFilesystem,
+					waitForFilesystem,
+				)
+			},
+			assert: func(t *testing.T, response *csi.CreateVolumeResponse) {
+				t.Helper()
+				assertCreateVolumeResponse(t, response, "1123/890", 3*1024*1024*1024, map[string]string{
+					volumeContextSpaceID:        "1123",
+					volumeContextFilesystemID:   "890",
+					volumeContextMountTarget:    "prod-7b.nfs.us-east.linode.com:/sanity-test-restore-315",
+					volumeContextMountTargetIPs: "",
+					volumeContextRegion:         "us-east",
+					volumeContextSpaceMTLSMode:  string(linodego.NFSMTLSModeOptional),
+				})
+			},
+		},
 		{
 			name: "returns existing compatible filesystem",
 			request: &csi.CreateVolumeRequest{
@@ -657,7 +656,6 @@ func TestCreateVolumeFailureCases(t *testing.T) {
 			wantCode:    codes.InvalidArgument,
 			wantMessage: "snapshot id is required",
 		},
-		// TODO: Restore snapshot clone tests when upstream linodego exposes the NFS snapshot API.
 		{
 			name:    "maps cancellation while resolving the region",
 			request: canceledRequest,
@@ -769,101 +767,102 @@ func TestCreateVolumeFailureCases(t *testing.T) {
 			},
 			wantCode: codes.Canceled,
 		},
-		/*
-			{
-				name: "returns not found for an unknown structured snapshot source",
-				request: &csi.CreateVolumeRequest{
-					Name:          "pvc-abc",
-					CapacityRange: &csi.CapacityRange{RequiredBytes: 3 * 1024 * 1024 * 1024},
-					Parameters: map[string]string{
-						storageClassParamSpaceID: "123",
-						storageClassParamTags:    "tag-a",
+		{
+			name: "returns not found for an unknown structured snapshot source",
+			request: &csi.CreateVolumeRequest{
+				Name:          "pvc-abc",
+				CapacityRange: &csi.CapacityRange{RequiredBytes: 3 * 1024 * 1024 * 1024},
+				Parameters: map[string]string{
+					storageClassParamSpaceID: "123",
+					storageClassParamTags:    "tag-a",
+				},
+				VolumeCapabilities: []*csi.VolumeCapability{mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER)},
+				VolumeContentSource: &csi.VolumeContentSource{
+					Type: &csi.VolumeContentSource_Snapshot{
+						Snapshot: &csi.VolumeContentSource_SnapshotSource{SnapshotId: "123/4567/890"},
 					},
-					VolumeCapabilities: []*csi.VolumeCapability{mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER)},
-					VolumeContentSource: &csi.VolumeContentSource{
-						Type: &csi.VolumeContentSource_Snapshot{
-							Snapshot: &csi.VolumeContentSource_SnapshotSource{SnapshotId: "123/4567/890"},
+				},
+			},
+			setup: func(t *testing.T, env controllerTestEnv) {
+				t.Helper()
+				filesystemOptions := mustListOptionsForExactFields(t, map[string]string{"label": "pvc-abc", "region": "us-east"})
+				expectRegion(env)
+				env.client.EXPECT().GetNFSSpace(gomock.Any(), 123).Return(&linodego.NFSSpace{ID: 123}, nil)
+				expectSpacePolicy(env, 123, "space-policy", linodego.NFSMTLSModeOptional)
+				env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Eq(filesystemOptions)).Return(nil, nil)
+				env.client.EXPECT().CloneNFSSnapshot(gomock.Any(), 123, 4567, 890, gomock.Any()).Return(nil, linodeAPIError(http.StatusNotFound))
+			},
+			wantCode: codes.NotFound,
+		},
+		{
+			name: "Gateway timeout while cloning",
+			request: &csi.CreateVolumeRequest{
+				Name:          "pvc-abc",
+				CapacityRange: &csi.CapacityRange{RequiredBytes: 3 * 1024 * 1024 * 1024},
+				Parameters: map[string]string{
+					storageClassParamSpaceID: "123",
+					storageClassParamTags:    "tag-a",
+				},
+				VolumeCapabilities: []*csi.VolumeCapability{mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER)},
+				VolumeContentSource: &csi.VolumeContentSource{
+					Type: &csi.VolumeContentSource_Snapshot{
+						Snapshot: &csi.VolumeContentSource_SnapshotSource{
+							SnapshotId: "123/4567/890",
 						},
 					},
 				},
-				setup: func(t *testing.T, env controllerTestEnv) {
-					t.Helper()
-					filesystemOptions := mustListOptionsForExactFields(t, map[string]string{"label": "pvc-abc", "region": "us-east"})
-					expectRegion(env)
-					env.client.EXPECT().GetNFSSpace(gomock.Any(), 123).Return(&linodego.NFSSpace{ID: 123}, nil)
-					env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Eq(filesystemOptions)).Return(nil, nil)
-					env.client.EXPECT().CloneNFSSnapshot(gomock.Any(), 123, 4567, 890, gomock.Any()).Return(nil, linodeAPIError(http.StatusNotFound))
-				},
-				wantCode: codes.NotFound,
 			},
-			{
-				name: "Gateway timeout while cloning",
-				request: &csi.CreateVolumeRequest{
-					Name:          "pvc-abc",
-					CapacityRange: &csi.CapacityRange{RequiredBytes: 3 * 1024 * 1024 * 1024},
-					Parameters: map[string]string{
-						storageClassParamSpaceID: "123",
-						storageClassParamTags:    "tag-a",
-					},
-					VolumeCapabilities: []*csi.VolumeCapability{mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER)},
-					VolumeContentSource: &csi.VolumeContentSource{
-						Type: &csi.VolumeContentSource_Snapshot{
-							Snapshot: &csi.VolumeContentSource_SnapshotSource{
-								SnapshotId: "123/4567/890",
-							},
+			setup: func(t *testing.T, env controllerTestEnv) {
+				t.Helper()
+				filesystemOptions := mustListOptionsForExactFields(t, map[string]string{"label": "pvc-abc", "region": "us-east"})
+				expectRegion(env)
+				env.client.EXPECT().GetNFSSpace(gomock.Any(), 123).Return(&linodego.NFSSpace{ID: 123}, nil)
+				expectSpacePolicy(env, 123, "space-policy", linodego.NFSMTLSModeOptional)
+				env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Eq(filesystemOptions)).Return(nil, nil)
+				env.client.EXPECT().CloneNFSSnapshot(gomock.Any(), 123, 4567, 890, linodego.NFSSnapshotCloneOptions{
+					Label:   "pvc-abc",
+					SpaceID: new(123),
+					SizeGib: new(3),
+					Tags:    new([]string{"tag-a"}),
+				}).Return(nil, &linodego.Error{Code: http.StatusGatewayTimeout, Message: "unavailable"})
+			},
+			wantCode: codes.Unavailable,
+		},
+		{
+			name: "fails while waiting for cloned filesystem",
+			request: &csi.CreateVolumeRequest{
+				Name:          "pvc-abc",
+				CapacityRange: &csi.CapacityRange{RequiredBytes: 3 * 1024 * 1024 * 1024},
+				Parameters: map[string]string{
+					storageClassParamSpaceID: "123",
+					storageClassParamTags:    "tag-a",
+				},
+				VolumeCapabilities: []*csi.VolumeCapability{mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER)},
+				VolumeContentSource: &csi.VolumeContentSource{
+					Type: &csi.VolumeContentSource_Snapshot{
+						Snapshot: &csi.VolumeContentSource_SnapshotSource{
+							SnapshotId: "123/4567/890",
 						},
 					},
 				},
-				setup: func(t *testing.T, env controllerTestEnv) {
-					t.Helper()
-					filesystemOptions := mustListOptionsForExactFields(t, map[string]string{"label": "pvc-abc", "region": "us-east"})
-					expectRegion(env)
-					env.client.EXPECT().GetNFSSpace(gomock.Any(), 123).Return(&linodego.NFSSpace{ID: 123}, nil)
-					env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Eq(filesystemOptions)).Return(nil, nil)
-					env.client.EXPECT().CloneNFSSnapshot(gomock.Any(), 123, 4567, 890, linodego.NFSSnapshotCloneOptions{
-						Label:   "pvc-abc",
-						Region:  "us-east",
-						SpaceID: new(new(123)),
-						Tags:    new([]string{"tag-a"}),
-					}).Return(nil, &linodego.Error{Code: http.StatusGatewayTimeout, Message: "unavailable"})
-				},
-				wantCode: codes.Unavailable,
 			},
-			{
-				name: "fails while waiting for cloned filesystem",
-				request: &csi.CreateVolumeRequest{
-					Name:          "pvc-abc",
-					CapacityRange: &csi.CapacityRange{RequiredBytes: 3 * 1024 * 1024 * 1024},
-					Parameters: map[string]string{
-						storageClassParamSpaceID: "123",
-						storageClassParamTags:    "tag-a",
-					},
-					VolumeCapabilities: []*csi.VolumeCapability{mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER)},
-					VolumeContentSource: &csi.VolumeContentSource{
-						Type: &csi.VolumeContentSource_Snapshot{
-							Snapshot: &csi.VolumeContentSource_SnapshotSource{
-								SnapshotId: "123/4567/890",
-							},
-						},
-					},
-				},
-				setup: func(t *testing.T, env controllerTestEnv) {
-					t.Helper()
-					filesystemOptions := mustListOptionsForExactFields(t, map[string]string{"label": "pvc-abc", "region": "us-east"})
-					expectRegion(env)
-					env.client.EXPECT().GetNFSSpace(gomock.Any(), 123).Return(&linodego.NFSSpace{ID: 123}, nil)
-					env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Eq(filesystemOptions)).Return(nil, nil)
-					env.client.EXPECT().CloneNFSSnapshot(gomock.Any(), 123, 4567, 890, linodego.NFSSnapshotCloneOptions{
-						Label:   "pvc-abc",
-						Region:  "us-east",
-						SpaceID: new(new(123)),
-						Tags:    new([]string{"tag-a"}),
-					}).Return(&linodego.NFSFilesystem{ID: 890, SpaceID: 123, Label: "pvc-abc", Region: "us-east"}, nil)
-					env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 123, 890, linodego.NFSFilesystemStatusActive).Return(nil, &linodego.Error{Code: http.StatusGatewayTimeout})
-				},
-				wantCode: codes.Unavailable,
+			setup: func(t *testing.T, env controllerTestEnv) {
+				t.Helper()
+				filesystemOptions := mustListOptionsForExactFields(t, map[string]string{"label": "pvc-abc", "region": "us-east"})
+				expectRegion(env)
+				env.client.EXPECT().GetNFSSpace(gomock.Any(), 123).Return(&linodego.NFSSpace{ID: 123}, nil)
+				expectSpacePolicy(env, 123, "space-policy", linodego.NFSMTLSModeOptional)
+				env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Eq(filesystemOptions)).Return(nil, nil)
+				env.client.EXPECT().CloneNFSSnapshot(gomock.Any(), 123, 4567, 890, linodego.NFSSnapshotCloneOptions{
+					Label:   "pvc-abc",
+					SpaceID: new(123),
+					SizeGib: new(3),
+					Tags:    new([]string{"tag-a"}),
+				}).Return(&linodego.NFSFilesystem{ID: 890, SpaceID: 123, Label: "pvc-abc", Region: "us-east"}, nil)
+				env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 123, 890, linodego.NFSFilesystemStatusActive).Return(nil, &linodego.Error{Code: http.StatusGatewayTimeout})
 			},
-		*/
+			wantCode: codes.Unavailable,
+		},
 	}
 
 	for _, tt := range tests {
@@ -873,8 +872,6 @@ func TestCreateVolumeFailureCases(t *testing.T) {
 	}
 }
 
-// TODO: Restore snapshot clone contract tests when upstream linodego exposes the NFS snapshot API.
-/*
 func TestCreateVolumeSnapshotCloneContracts(t *testing.T) {
 	newRequest := func() *csi.CreateVolumeRequest {
 		return &csi.CreateVolumeRequest{
@@ -899,6 +896,7 @@ func TestCreateVolumeSnapshotCloneContracts(t *testing.T) {
 			t.Helper()
 			expectRegion(env)
 			env.client.EXPECT().GetNFSSpace(gomock.Any(), 1123).Return(&linodego.NFSSpace{ID: 1123}, nil)
+			expectSpacePolicy(env, 1123, "space-policy", linodego.NFSMTLSModeOptional)
 			env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 1123, gomock.Eq(filesystemOptions)).Return([]linodego.NFSFilesystem{{
 				ID:               890,
 				SpaceID:          1123,
@@ -907,7 +905,7 @@ func TestCreateVolumeSnapshotCloneContracts(t *testing.T) {
 				SourceSnapshotID: new(890),
 				Tags:             []string{"tag-a"},
 			}}, nil)
-			waitForFilesystem := env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 1123, 890, linodego.NFSFilesystemStatusActive).Return(&linodego.NFSFilesystem{
+			env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 1123, 890, linodego.NFSFilesystemStatusActive).Return(&linodego.NFSFilesystem{
 				ID:               890,
 				SpaceID:          1123,
 				Label:            "pvc-abc",
@@ -915,30 +913,17 @@ func TestCreateVolumeSnapshotCloneContracts(t *testing.T) {
 				SourceSnapshotID: new(890),
 				Tags:             []string{"tag-a"},
 				MountTargetFQDN:  new("prod-7b.nfs.us-east.linode.com:/pvc-abc-315"),
+				MaxCapacityBytes: 3 * 1024 * 1024 * 1024,
 			}, nil)
-			getSpacePolicy := env.client.EXPECT().GetNFSSpaceAccessPolicy(gomock.Any(), 1123).Return(&linodego.NFSSpaceAccessPolicy{MTLSMode: linodego.NFSMTLSModeOptional}, nil)
-			updateSpacePolicy := env.client.EXPECT().UpdateNFSSpaceAccessPolicy(gomock.Any(), 1123, gomock.Eq(linodego.NFSSpaceAccessPolicyUpdateOptions{
-				Label:    new(""),
-				Enabled:  new(true),
-				VPCs:     new([]linodego.NFSSpaceAccessPolicyVPCOptions{{ID: 123456}}),
-				MTLSMode: new(linodego.NFSMTLSModeOptional),
-			})).Return(&linodego.NFSSpaceAccessPolicy{}, nil)
-			waitForSpacePolicy := env.client.EXPECT().WaitForNFSSpaceAccessPolicyStatus(gomock.Any(), 1123, linodego.NFSAccessPolicyStatusActive).Return(&linodego.NFSSpaceAccessPolicy{}, nil)
-			gomock.InOrder(
-				waitForFilesystem,
-				getSpacePolicy,
-				updateSpacePolicy,
-				waitForSpacePolicy,
-			)
 		}, codes.OK, func(t *testing.T, response *csi.CreateVolumeResponse) {
 			t.Helper()
 			assertCreateVolumeResponse(t, response, "1123/890", 3*1024*1024*1024, map[string]string{
-				volumeContextSpaceID:       "1123",
-				volumeContextFilesystemID:  "890",
-				volumeContextMountTarget:   "prod-7b.nfs.us-east.linode.com:/pvc-abc-315",
+				volumeContextSpaceID:        "1123",
+				volumeContextFilesystemID:   "890",
+				volumeContextMountTarget:    "prod-7b.nfs.us-east.linode.com:/pvc-abc-315",
 				volumeContextMountTargetIPs: "",
-				volumeContextRegion:        "us-east",
-				volumeContextSpaceMTLSMode: string(linodego.NFSMTLSModeOptional),
+				volumeContextRegion:         "us-east",
+				volumeContextSpaceMTLSMode:  string(linodego.NFSMTLSModeOptional),
 			})
 		}, "")
 	})
@@ -949,6 +934,7 @@ func TestCreateVolumeSnapshotCloneContracts(t *testing.T) {
 			t.Helper()
 			expectRegion(env)
 			env.client.EXPECT().GetNFSSpace(gomock.Any(), 1123).Return(&linodego.NFSSpace{ID: 1123}, nil)
+			expectSpacePolicy(env, 1123, "space-policy", linodego.NFSMTLSModeOptional)
 			env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 1123, gomock.Eq(filesystemOptions)).Return([]linodego.NFSFilesystem{{
 				ID:               891,
 				SpaceID:          1123,
@@ -966,6 +952,7 @@ func TestCreateVolumeSnapshotCloneContracts(t *testing.T) {
 			t.Helper()
 			expectRegion(env)
 			env.client.EXPECT().GetNFSSpace(gomock.Any(), 1123).Return(&linodego.NFSSpace{ID: 1123}, nil)
+			expectSpacePolicy(env, 1123, "space-policy", linodego.NFSMTLSModeOptional)
 			env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 1123, gomock.Eq(filesystemOptions)).Return([]linodego.NFSFilesystem{{
 				ID:      891,
 				SpaceID: 1123,
@@ -981,6 +968,7 @@ func TestCreateVolumeSnapshotCloneContracts(t *testing.T) {
 			t.Helper()
 			expectRegion(env)
 			env.client.EXPECT().GetNFSSpace(gomock.Any(), 1123).Return(&linodego.NFSSpace{ID: 1123}, nil)
+			expectSpacePolicy(env, 1123, "space-policy", linodego.NFSMTLSModeOptional)
 			env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 1123, gomock.Eq(filesystemOptions)).Return([]linodego.NFSFilesystem{{
 				ID:               890,
 				SpaceID:          1123,
@@ -1007,11 +995,12 @@ func TestCreateVolumeSnapshotCloneContracts(t *testing.T) {
 			t.Helper()
 			expectRegion(env)
 			env.client.EXPECT().GetNFSSpace(gomock.Any(), 1123).Return(&linodego.NFSSpace{ID: 1123}, nil)
+			expectSpacePolicy(env, 1123, "space-policy", linodego.NFSMTLSModeOptional)
 			env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 1123, gomock.Eq(filesystemOptions)).Return(nil, nil)
 			env.client.EXPECT().CloneNFSSnapshot(gomock.Any(), 123, 4567, 890, linodego.NFSSnapshotCloneOptions{
 				Label:   "pvc-abc",
-				Region:  "us-east",
-				SpaceID: new(new(1123)),
+				SpaceID: new(1123),
+				SizeGib: new(3),
 				Tags:    new([]string{"tag-a"}),
 			}).Return(&linodego.NFSFilesystem{ID: 890, SpaceID: 1123, Label: "pvc-abc", Region: "us-east"}, nil)
 			env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 1123, 890, linodego.NFSFilesystemStatusActive).Return(&linodego.NFSFilesystem{
@@ -1030,7 +1019,6 @@ func TestCreateVolumeSnapshotCloneContracts(t *testing.T) {
 		runCreateVolumeTest(t, request, nil, codes.InvalidArgument, nil, "unsupported volume content source")
 	})
 }
-*/
 
 // errInterrupted is a backend failure caused by the canceled RPC context.
 var errInterrupted = fmt.Errorf("backend interrupted: %w", context.Canceled)
@@ -1846,8 +1834,6 @@ func TestControllerExpandVolume(t *testing.T) {
 	}
 }
 
-// TODO: Restore CSI snapshot tests when upstream linodego exposes the NFS snapshot API.
-/*
 func TestControllerServerCreateSnapshot(t *testing.T) {
 	snapshotListOptions := &linodego.ListOptions{
 		PageOptions: &linodego.PageOptions{},
@@ -2313,7 +2299,6 @@ func TestControllerServerListSnapshots(t *testing.T) {
 		})
 	}
 }
-*/
 
 func TestControllerServerUnimplementedRPCs(t *testing.T) {
 	tests := []struct {
@@ -2349,8 +2334,6 @@ func mountCapability(mode csi.VolumeCapability_AccessMode_Mode) *csi.VolumeCapab
 	}
 }
 
-// TODO: Restore snapshot test helpers when the NFS snapshot API is available.
-/*
 func listSnapshotsResponse(snapshots ...*csi.Snapshot) *csi.ListSnapshotsResponse {
 	return listSnapshotsResponseWithToken("", snapshots...)
 }
@@ -2376,7 +2359,6 @@ func csiSnapshotForTest(sizeBytes int64, snapshotID, sourceVolumeID string, read
 		ReadyToUse:     ready,
 	}
 }
-*/
 
 func linodeAPIError(code int) error {
 	return &linodego.Error{Code: code, Message: http.StatusText(code)}
