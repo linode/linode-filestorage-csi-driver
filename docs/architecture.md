@@ -323,7 +323,7 @@ The gRPC codes the driver returns follow the [CSI specification](https://github.
 | 429, 502, 503, 504 | `Unavailable` | Retried |
 | anything else | `Internal` | Retried |
 
-`linodeWaitError` adds the two context cases on top, mapping `context.Canceled` to `Canceled` and `context.DeadlineExceeded` to `DeadlineExceeded` before deferring to `linodeError`.
+If a Linode request or readiness wait fails after the CSI caller cancels the request or its deadline expires, the driver returns `Canceled` or `DeadlineExceeded`, respectively.
 
 ## 🐳 Image build shape
 

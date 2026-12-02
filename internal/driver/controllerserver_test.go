@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
 	"strings"
@@ -479,7 +480,7 @@ func TestCreateVolumeFailureCases(t *testing.T) {
 				env.client.EXPECT().GetNFSSpaceAccessPolicy(gomock.Any(), 123).Return(nil, linodeAPIError(http.StatusForbidden))
 			},
 			wantCode:    codes.PermissionDenied,
-			wantMessage: status.Convert(linodeError(linodeAPIError(http.StatusForbidden), "get NFS space access policy")).Message(),
+			wantMessage: status.Convert(linodeError(context.Background(), linodeAPIError(http.StatusForbidden), "get NFS space access policy")).Message(),
 		},
 		{
 			name: "returns create filesystem API errors",
@@ -1163,6 +1164,31 @@ func TestControllerPublishVolume(t *testing.T) {
 	}
 }
 
+func TestControllerPublishVolumeCanceledDuringPolicyUpdate(t *testing.T) {
+	env := newControllerTestEnv(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).
+		Return(&linodego.NFSFilesystemAccessPolicy{}, nil)
+	env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Any()).
+		DoAndReturn(func(callCtx context.Context, _, _ int, _ linodego.NFSFilesystemAccessPolicyUpdateOptions) (*linodego.NFSFilesystemAccessPolicy, error) {
+			cancel()
+			if callCtx.Err() != context.Canceled {
+				t.Fatalf("update context error = %v, want context.Canceled", callCtx.Err())
+			}
+			return nil, errors.New("backend update interrupted")
+		})
+
+	_, err := env.server.ControllerPublishVolume(ctx, &csi.ControllerPublishVolumeRequest{
+		VolumeId:         testVolumeID,
+		NodeId:           "202",
+		VolumeCapability: mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER),
+	})
+	if status.Code(err) != codes.Canceled {
+		t.Fatalf("ControllerPublishVolume() error = %v, want Canceled", err)
+	}
+}
+
 func TestControllerUnpublishVolume(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -1655,7 +1681,7 @@ func TestControllerServerCreateSnapshot(t *testing.T) {
 				SourceVolumeId: testVolumeID,
 				Name:           testVolumeID,
 			},
-			wantErr: linodeError(linodeAPIError(http.StatusNotFound), "list NFS snapshots"),
+			wantErr: linodeError(context.Background(), linodeAPIError(http.StatusNotFound), "list NFS snapshots"),
 			setup: func(env controllerTestEnv) {
 				env.client.EXPECT().ListNFSSnapshots(gomock.Any(), 123, 456, gomock.Eq(snapshotListOptions)).
 					Return(nil, linodeAPIError(http.StatusNotFound))
@@ -1736,7 +1762,7 @@ func TestControllerServerCreateSnapshot(t *testing.T) {
 				SourceVolumeId: testVolumeID,
 				Name:           testVolumeID,
 			},
-			wantErr: linodeError(&linodego.Error{Code: http.StatusBadGateway}, "create NFS snapshot"),
+			wantErr: linodeError(context.Background(), &linodego.Error{Code: http.StatusBadGateway}, "create NFS snapshot"),
 			setup: func(env controllerTestEnv) {
 				env.client.EXPECT().ListNFSSnapshots(gomock.Any(), 123, 456, gomock.Eq(snapshotListOptions)).Return(nil, nil)
 				env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Eq(filesystemListOptions)).

@@ -2,7 +2,6 @@ package driver
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -351,9 +350,13 @@ func publishedNodeIDs(linodeIDs []int) []string {
 	return nodeIDs
 }
 
-func linodeError(err error, message string) error {
+func linodeError(ctx context.Context, err error, message string) error {
 	if err == nil {
 		return nil
+	}
+	// The SDK or HTTP client can return an error that does not wrap the RPC context error.
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return status.Errorf(status.FromContextError(ctxErr).Code(), "%s: %v", message, ctxErr)
 	}
 
 	switch {
@@ -370,19 +373,6 @@ func linodeError(err error, message string) error {
 	default:
 		return status.Errorf(codes.Internal, "%s: %v", message, err)
 	}
-}
-
-func linodeWaitError(err error, message string) error {
-	if err == nil {
-		return nil
-	}
-	if errors.Is(err, context.Canceled) {
-		return status.Errorf(codes.Canceled, "%s: %v", message, err)
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return status.Errorf(codes.DeadlineExceeded, "%s: %v", message, err)
-	}
-	return linodeError(err, message)
 }
 
 func listOptionsForExactFields(fields map[string]string) (*linodego.ListOptions, error) {
@@ -415,7 +405,7 @@ func (s *ControllerServer) resolveSpace(ctx context.Context, params *createVolum
 	if params.spaceID != 0 {
 		space, err := s.client.GetNFSSpace(ctx, params.spaceID)
 		if err != nil {
-			return nil, linodeError(err, "get NFS space")
+			return nil, linodeError(ctx, err, "get NFS space")
 		}
 		return space, nil
 	}
@@ -426,7 +416,7 @@ func (s *ControllerServer) resolveSpace(ctx context.Context, params *createVolum
 	}
 	spaces, err := s.client.ListNFSSpaces(ctx, options)
 	if err != nil {
-		return nil, linodeError(err, "list NFS spaces")
+		return nil, linodeError(ctx, err, "list NFS spaces")
 	}
 	switch len(spaces) {
 	case 0:
@@ -461,7 +451,7 @@ func (s *ControllerServer) findExistingFilesystem(ctx context.Context, spaceID i
 	}
 	filesystems, err := s.client.ListNFSFilesystems(ctx, spaceID, options)
 	if err != nil {
-		return nil, false, linodeError(err, "list NFS filesystems")
+		return nil, false, linodeError(ctx, err, "list NFS filesystems")
 	}
 	switch len(filesystems) {
 	case 0:
@@ -500,7 +490,7 @@ func validateExistingFilesystem(filesystem *linodego.NFSFilesystem, params *crea
 func (s *ControllerServer) getSpaceAccessPolicy(ctx context.Context, spaceID int) (*linodego.NFSSpaceAccessPolicy, error) {
 	policy, err := s.client.GetNFSSpaceAccessPolicy(ctx, spaceID)
 	if err != nil {
-		return nil, linodeError(err, "get NFS space access policy")
+		return nil, linodeError(ctx, err, "get NFS space access policy")
 	}
 	if policy == nil {
 		return nil, status.Errorf(codes.Internal, "get NFS space access policy for Space %d returned no policy", spaceID)
@@ -531,7 +521,7 @@ func (s *ControllerServer) handleExistingFilesystem(ctx context.Context, existin
 
 	existing, err := s.client.WaitForNFSFilesystemStatus(ctx, existing.SpaceID, existing.ID, linodego.NFSFilesystemStatusActive)
 	if err != nil {
-		return nil, linodeWaitError(err, "wait for NFS filesystem active")
+		return nil, linodeError(ctx, err, "wait for NFS filesystem active")
 	}
 	if err := validateExistingFilesystemCapacity(existing, capacityRange); err != nil {
 		return nil, err
@@ -564,12 +554,12 @@ func (s *ControllerServer) restoreFromSnapshot(ctx context.Context, label string
 	}
 	cloned, err := s.client.CloneNFSSnapshot(ctx, source.spaceID, source.filesystemID, source.snapshotID, options)
 	if err != nil {
-		return nil, linodeError(err, "clone snapshot failed")
+		return nil, linodeError(ctx, err, "clone snapshot failed")
 	}
 
 	cloned, err = s.client.WaitForNFSFilesystemStatus(ctx, cloned.SpaceID, cloned.ID, linodego.NFSFilesystemStatusActive)
 	if err != nil {
-		return nil, linodeWaitError(err, "wait for NFS cloned filesystem active")
+		return nil, linodeError(ctx, err, "wait for NFS cloned filesystem active")
 	}
 	volume, err := s.finalizeFilesystemVolume(ctx, cloned, params, spacePolicy)
 	if err != nil {
@@ -589,7 +579,7 @@ func (s *ControllerServer) restoreFromSnapshot(ctx context.Context, label string
 func (s *ControllerServer) setInitialSquashPolicy(ctx context.Context, spaceID, filesystemID int, squashPolicy linodego.NFSSquashPolicy) error {
 	policy, err := s.client.GetNFSFilesystemAccessPolicy(ctx, spaceID, filesystemID)
 	if err != nil {
-		return linodeError(err, "get NFS filesystem access policy")
+		return linodeError(ctx, err, "get NFS filesystem access policy")
 	}
 	enabled, linodeIDs := policy.Enabled, filesystemPolicyLinodeIDs(policy)
 	if s.driver.accessPolicyMode == AccessPolicyModeSpace {
@@ -603,7 +593,7 @@ func (s *ControllerServer) setInitialSquashPolicy(ctx context.Context, spaceID, 
 		options := filesystemPolicyUpdate(policy, enabled, linodeIDs)
 		options.SquashPolicy = new(squashPolicy)
 		if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, spaceID, filesystemID, options); err != nil {
-			return linodeError(err, "update NFS filesystem squash policy")
+			return linodeError(ctx, err, "update NFS filesystem squash policy")
 		}
 	}
 	// Always wait for the policy status. A retried CreateVolume can observe the
@@ -613,7 +603,7 @@ func (s *ControllerServer) setInitialSquashPolicy(ctx context.Context, spaceID, 
 
 func (s *ControllerServer) waitForFilesystemAccessPolicyActive(ctx context.Context, spaceID, filesystemID int) error {
 	if _, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive); err != nil {
-		return linodeWaitError(err, "wait for NFS filesystem access policy active")
+		return linodeError(ctx, err, "wait for NFS filesystem access policy active")
 	}
 	return nil
 }
@@ -684,7 +674,7 @@ func (s *ControllerServer) listSnapshotByID(ctx context.Context, snapshotID, sou
 		if linodego.IsNotFound(err) {
 			return &csi.ListSnapshotsResponse{}, nil
 		}
-		return nil, linodeError(err, "get NFS snapshot")
+		return nil, linodeError(ctx, err, "get NFS snapshot")
 	}
 
 	entries, err := listSnapshotEntries([]linodego.NFSSnapshot{*snapshot}, handle)
@@ -718,7 +708,7 @@ func (s *ControllerServer) listSnapshotsBySourceVolume(ctx context.Context, sour
 	})
 	if err != nil {
 		if !linodego.IsNotFound(err) {
-			return nil, linodeError(err, "list NFS snapshots")
+			return nil, linodeError(ctx, err, "list NFS snapshots")
 		}
 		snapshots = nil
 	}

@@ -60,6 +60,9 @@ func (s *ControllerServer) CreateVolume(ctx context.Context, req *csi.CreateVolu
 	}
 	params.region, err = s.driver.metadata.Region(ctx)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, status.FromContextError(ctxErr).Err()
+		}
 		return nil, status.Errorf(codes.FailedPrecondition, "resolve region: %v", err)
 	}
 
@@ -101,11 +104,11 @@ func (s *ControllerServer) CreateVolume(ctx context.Context, req *csi.CreateVolu
 	}
 	filesystem, err := s.client.CreateNFSFilesystem(ctx, space.ID, createOptions)
 	if err != nil {
-		return nil, linodeError(err, "create NFS filesystem")
+		return nil, linodeError(ctx, err, "create NFS filesystem")
 	}
 	filesystem, err = s.client.WaitForNFSFilesystemStatus(ctx, filesystem.SpaceID, filesystem.ID, linodego.NFSFilesystemStatusActive)
 	if err != nil {
-		return nil, linodeWaitError(err, "wait for NFS filesystem active")
+		return nil, linodeError(ctx, err, "wait for NFS filesystem active")
 	}
 
 	volume, err := s.finalizeFilesystemVolume(ctx, filesystem, &params, spacePolicy)
@@ -133,7 +136,7 @@ func (s *ControllerServer) DeleteVolume(ctx context.Context, req *csi.DeleteVolu
 		if linodego.IsNotFound(err) {
 			return &csi.DeleteVolumeResponse{}, nil
 		}
-		return nil, linodeError(err, "delete NFS filesystem")
+		return nil, linodeError(ctx, err, "delete NFS filesystem")
 	}
 
 	return &csi.DeleteVolumeResponse{}, nil
@@ -163,7 +166,7 @@ func (s *ControllerServer) ControllerPublishVolume(ctx context.Context, req *csi
 		if status.Code(err) == codes.InvalidArgument {
 			return nil, err
 		}
-		return nil, linodeError(err, "get NFS filesystem access policy")
+		return nil, linodeError(ctx, err, "get NFS filesystem access policy")
 	}
 	linodeIDs := filesystemPolicyLinodeIDs(policy)
 	if slices.Contains(linodeIDs, linodeID) {
@@ -175,7 +178,7 @@ func (s *ControllerServer) ControllerPublishVolume(ctx context.Context, req *csi
 	}
 
 	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, handle.spaceID, handle.filesystemID, filesystemPolicyUpdate(policy, true, linodeIDs)); err != nil {
-		return nil, linodeError(err, "update NFS filesystem access policy")
+		return nil, linodeError(ctx, err, "update NFS filesystem access policy")
 	}
 	if err := s.waitForFilesystemAccessPolicyActive(ctx, handle.spaceID, handle.filesystemID); err != nil {
 		return nil, err
@@ -208,7 +211,7 @@ func (s *ControllerServer) ControllerUnpublishVolume(ctx context.Context, req *c
 		if status.Code(err) == codes.InvalidArgument {
 			return nil, err
 		}
-		return nil, linodeError(err, "get NFS filesystem access policy")
+		return nil, linodeError(ctx, err, "get NFS filesystem access policy")
 	}
 
 	linodeIDs := filesystemPolicyLinodeIDs(policy)
@@ -220,7 +223,7 @@ func (s *ControllerServer) ControllerUnpublishVolume(ctx context.Context, req *c
 		return existing == linodeID
 	})
 	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, handle.spaceID, handle.filesystemID, filesystemPolicyUpdate(policy, policy.Enabled, updatedIDs)); err != nil {
-		return nil, linodeError(err, "update NFS filesystem access policy")
+		return nil, linodeError(ctx, err, "update NFS filesystem access policy")
 	}
 	if err := s.waitForFilesystemAccessPolicyActive(ctx, handle.spaceID, handle.filesystemID); err != nil {
 		return nil, err
@@ -251,7 +254,7 @@ func (s *ControllerServer) ValidateVolumeCapabilities(ctx context.Context, req *
 
 	filesystem, err := s.client.GetNFSFilesystemInSpace(ctx, handle.spaceID, handle.filesystemID)
 	if err != nil {
-		return nil, linodeError(err, "get NFS filesystem")
+		return nil, linodeError(ctx, err, "get NFS filesystem")
 	}
 	if err := validateFilesystemMountTarget(filesystem); err != nil {
 		return nil, err
@@ -304,7 +307,7 @@ func (s *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi.
 
 	quotas, err := s.client.ListNFSQuotas(ctx, handle.spaceID, handle.filesystemID, nil)
 	if err != nil {
-		return nil, linodeError(err, "list NFS filesystem quotas")
+		return nil, linodeError(ctx, err, "list NFS filesystem quotas")
 	}
 	var rootQuota *linodego.NFSQuota
 	for i := range quotas {
@@ -336,7 +339,7 @@ func (s *ControllerServer) ControllerExpandVolume(ctx context.Context, req *csi.
 		MaxCapacityBytes: new(capacityBytes),
 	})
 	if err != nil {
-		return nil, linodeError(err, "update NFS filesystem")
+		return nil, linodeError(ctx, err, "update NFS filesystem")
 	}
 
 	return &csi.ControllerExpandVolumeResponse{
@@ -381,7 +384,7 @@ func (s *ControllerServer) ControllerGetVolume(ctx context.Context, req *csi.Con
 
 	filesystem, err := s.client.GetNFSFilesystemInSpace(ctx, handle.spaceID, handle.filesystemID)
 	if err != nil {
-		return nil, linodeError(err, "get NFS filesystem")
+		return nil, linodeError(ctx, err, "get NFS filesystem")
 	}
 	if err := validateFilesystemMountTarget(filesystem); err != nil {
 		return nil, err
@@ -389,7 +392,7 @@ func (s *ControllerServer) ControllerGetVolume(ctx context.Context, req *csi.Con
 
 	policy, err := s.client.GetNFSFilesystemAccessPolicy(ctx, handle.spaceID, handle.filesystemID)
 	if err != nil {
-		return nil, linodeError(err, "get NFS filesystem access policy")
+		return nil, linodeError(ctx, err, "get NFS filesystem access policy")
 	}
 
 	return &csi.ControllerGetVolumeResponse{
@@ -425,7 +428,7 @@ func (s *ControllerServer) CreateSnapshot(ctx context.Context, req *csi.CreateSn
 
 	existingSnapshot, err := s.findSnapshotByLabel(ctx, handle, label)
 	if err != nil {
-		return nil, linodeError(err, "list NFS snapshots")
+		return nil, linodeError(ctx, err, "list NFS snapshots")
 	}
 	if existingSnapshot != nil {
 		return csiCreateSnapshotResponse(existingSnapshot, handle)
@@ -433,7 +436,7 @@ func (s *ControllerServer) CreateSnapshot(ctx context.Context, req *csi.CreateSn
 
 	existsElsewhere, err := s.snapshotLabelExistsInOtherFilesystem(ctx, handle, label)
 	if err != nil {
-		return nil, linodeError(err, "check NFS snapshot name")
+		return nil, linodeError(ctx, err, "check NFS snapshot name")
 	}
 	if existsElsewhere {
 		return nil, status.Errorf(codes.AlreadyExists, "NFS snapshot %q already exists with a different source volume", label)
@@ -450,11 +453,11 @@ func (s *ControllerServer) CreateSnapshot(ctx context.Context, req *csi.CreateSn
 		return nil, status.Errorf(codes.AlreadyExists, "NFS snapshot %q already exists with a different source volume", label)
 	}
 	if err != nil {
-		return nil, linodeError(err, "create NFS snapshot")
+		return nil, linodeError(ctx, err, "create NFS snapshot")
 	}
 	snapshot, err = s.client.WaitForNFSSnapshotStatus(ctx, handle.spaceID, handle.filesystemID, snapshot.ID, linodego.NFSSnapshotStatusActive)
 	if err != nil {
-		return nil, linodeWaitError(err, "wait for NFS snapshot active")
+		return nil, linodeError(ctx, err, "wait for NFS snapshot active")
 	}
 
 	response, err := csiCreateSnapshotResponse(snapshot, handle)
@@ -485,7 +488,7 @@ func (s *ControllerServer) DeleteSnapshot(ctx context.Context, req *csi.DeleteSn
 		if linodego.IsNotFound(err) {
 			return &csi.DeleteSnapshotResponse{}, nil
 		}
-		return nil, linodeError(err, "delete NFS snapshot")
+		return nil, linodeError(ctx, err, "delete NFS snapshot")
 	}
 
 	return &csi.DeleteSnapshotResponse{}, nil
