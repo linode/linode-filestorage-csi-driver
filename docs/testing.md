@@ -288,8 +288,6 @@ Run the three cases:
 mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/filesystem-squash
 ```
 
-The focused test uses `E2E_STORAGE_CLASS` only as a template; it does not provision into that class.
-
 ## 🧷 CSI sanity
 
 [csi-sanity](https://github.com/kubernetes-csi/csi-test) runs against the real driver in `tests/sanity`, with no cluster and no Linode account:
