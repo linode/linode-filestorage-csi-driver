@@ -1,5 +1,7 @@
 github.com/Masterminds/semver/v3 v3.4.0 h1:Zog+i5UMtVoCU8oKka5P7i9q9HgrJeGzI9SA1Xbatp0=
 github.com/Masterminds/semver/v3 v3.4.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
+github.com/ashleydumaine/linodego/v2 v2.6.1-0.20261201221004-538cdb6c0711 h1:putovFHSVC/uA5HLpFD4Eo3fOtheWa1KK3dfpoDBqrI=
+github.com/ashleydumaine/linodego/v2 v2.6.1-0.20261201221004-538cdb6c0711/go.mod h1:nfJhXC/SV/Ae/nj1DjAUJAipckkOp4yTc2vd7JNMKAM=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/container-storage-interface/spec v1.12.0 h1:zrFOEqpR5AghNaaDG4qyedwPBqU2fU0dWjLQMP/azK0=
@@ -90,8 +92,6 @@ github.com/kubernetes-csi/csi-test/v5 v5.5.0 h1:21NYP33XXfzsAGwFuFHJUIf60hY08B4A
 github.com/kubernetes-csi/csi-test/v5 v5.5.0/go.mod h1:5ZyneETi47SniZuPA9e8fIL6TTkkKv8/+jkaF0IHqKY=
 github.com/linode/go-metadata v0.3.0 h1:tWShLi5MOUCG/ifA3jphK26A2y0veQoWwUEMJziRzUQ=
 github.com/linode/go-metadata v0.3.0/go.mod h1:uc58+eNK4Y44wvounLIsx92zaMax32pWz+bQHerKvcs=
-github.com/linode/linodego/v2 v2.11.1-0.20261130152211-84192cc194b8 h1:MMF7fj3zUZRV23xYK6+1xsGzsbV+0Kxq569ClDMnlHQ=
-github.com/linode/linodego/v2 v2.11.1-0.20261130152211-84192cc194b8/go.mod h1:nfJhXC/SV/Ae/nj1DjAUJAipckkOp4yTc2vd7JNMKAM=
 github.com/maruel/natural v1.1.1 h1:Hja7XhhmvEFhcByqDoHz9QZbkWey+COd9xWfCfn1ioo=
 github.com/maruel/natural v1.1.1/go.mod h1:v+Rfd79xlw1AgVBjbO0BEQmptqb5HvL/k9GRHB7ZKEg=
 github.com/mfridman/tparse v0.18.0 h1:wh6dzOKaIwkUGyKgOntDW4liXSo37qg5AXbIhkMV3vE=

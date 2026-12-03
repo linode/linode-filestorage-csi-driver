@@ -41,6 +41,21 @@ func (m *MockLinodeClient) EXPECT() *MockLinodeClientMockRecorder {
 	return m.recorder
 }
 
+// CloneNFSSnapshot mocks base method.
+func (m *MockLinodeClient) CloneNFSSnapshot(ctx context.Context, spaceID, filesystemID, snapshotID int, opts linodego.NFSSnapshotCloneOptions) (*linodego.NFSFilesystem, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CloneNFSSnapshot", ctx, spaceID, filesystemID, snapshotID, opts)
+	ret0, _ := ret[0].(*linodego.NFSFilesystem)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CloneNFSSnapshot indicates an expected call of CloneNFSSnapshot.
+func (mr *MockLinodeClientMockRecorder) CloneNFSSnapshot(ctx, spaceID, filesystemID, snapshotID, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloneNFSSnapshot", reflect.TypeOf((*MockLinodeClient)(nil).CloneNFSSnapshot), ctx, spaceID, filesystemID, snapshotID, opts)
+}
+
 // CreateNFSFilesystem mocks base method.
 func (m *MockLinodeClient) CreateNFSFilesystem(ctx context.Context, spaceID int, opts linodego.NFSFilesystemCreateOptions) (*linodego.NFSFilesystem, error) {
 	m.ctrl.T.Helper()
@@ -56,6 +71,21 @@ func (mr *MockLinodeClientMockRecorder) CreateNFSFilesystem(ctx, spaceID, opts a
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateNFSFilesystem", reflect.TypeOf((*MockLinodeClient)(nil).CreateNFSFilesystem), ctx, spaceID, opts)
 }
 
+// CreateNFSSnapshot mocks base method.
+func (m *MockLinodeClient) CreateNFSSnapshot(ctx context.Context, spaceID, filesystemID int, opts linodego.NFSSnapshotCreateOptions) (*linodego.NFSSnapshot, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CreateNFSSnapshot", ctx, spaceID, filesystemID, opts)
+	ret0, _ := ret[0].(*linodego.NFSSnapshot)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CreateNFSSnapshot indicates an expected call of CreateNFSSnapshot.
+func (mr *MockLinodeClientMockRecorder) CreateNFSSnapshot(ctx, spaceID, filesystemID, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateNFSSnapshot", reflect.TypeOf((*MockLinodeClient)(nil).CreateNFSSnapshot), ctx, spaceID, filesystemID, opts)
+}
+
 // DeleteNFSFilesystem mocks base method.
 func (m *MockLinodeClient) DeleteNFSFilesystem(ctx context.Context, spaceID, filesystemID int) error {
 	m.ctrl.T.Helper()
@@ -68,6 +98,20 @@ func (m *MockLinodeClient) DeleteNFSFilesystem(ctx context.Context, spaceID, fil
 func (mr *MockLinodeClientMockRecorder) DeleteNFSFilesystem(ctx, spaceID, filesystemID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteNFSFilesystem", reflect.TypeOf((*MockLinodeClient)(nil).DeleteNFSFilesystem), ctx, spaceID, filesystemID)
+}
+
+// DeleteNFSSnapshot mocks base method.
+func (m *MockLinodeClient) DeleteNFSSnapshot(ctx context.Context, spaceID, filesystemID, snapshotID int) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteNFSSnapshot", ctx, spaceID, filesystemID, snapshotID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteNFSSnapshot indicates an expected call of DeleteNFSSnapshot.
+func (mr *MockLinodeClientMockRecorder) DeleteNFSSnapshot(ctx, spaceID, filesystemID, snapshotID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteNFSSnapshot", reflect.TypeOf((*MockLinodeClient)(nil).DeleteNFSSnapshot), ctx, spaceID, filesystemID, snapshotID)
 }
 
 // GetNFSFilesystemAccessPolicy mocks base method.
@@ -98,6 +142,21 @@ func (m *MockLinodeClient) GetNFSFilesystemInSpace(ctx context.Context, spaceID,
 func (mr *MockLinodeClientMockRecorder) GetNFSFilesystemInSpace(ctx, spaceID, filesystemID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetNFSFilesystemInSpace", reflect.TypeOf((*MockLinodeClient)(nil).GetNFSFilesystemInSpace), ctx, spaceID, filesystemID)
+}
+
+// GetNFSSnapshot mocks base method.
+func (m *MockLinodeClient) GetNFSSnapshot(ctx context.Context, spaceID, filesystemID, snapshotID int) (*linodego.NFSSnapshot, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetNFSSnapshot", ctx, spaceID, filesystemID, snapshotID)
+	ret0, _ := ret[0].(*linodego.NFSSnapshot)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetNFSSnapshot indicates an expected call of GetNFSSnapshot.
+func (mr *MockLinodeClientMockRecorder) GetNFSSnapshot(ctx, spaceID, filesystemID, snapshotID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetNFSSnapshot", reflect.TypeOf((*MockLinodeClient)(nil).GetNFSSnapshot), ctx, spaceID, filesystemID, snapshotID)
 }
 
 // GetNFSSpace mocks base method.
@@ -160,6 +219,21 @@ func (mr *MockLinodeClientMockRecorder) ListNFSQuotas(ctx, spaceID, filesystemID
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListNFSQuotas", reflect.TypeOf((*MockLinodeClient)(nil).ListNFSQuotas), ctx, spaceID, filesystemID, opts)
 }
 
+// ListNFSSnapshots mocks base method.
+func (m *MockLinodeClient) ListNFSSnapshots(ctx context.Context, spaceID, filesystemID int, opts *linodego.ListOptions) ([]linodego.NFSSnapshot, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListNFSSnapshots", ctx, spaceID, filesystemID, opts)
+	ret0, _ := ret[0].([]linodego.NFSSnapshot)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListNFSSnapshots indicates an expected call of ListNFSSnapshots.
+func (mr *MockLinodeClientMockRecorder) ListNFSSnapshots(ctx, spaceID, filesystemID, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListNFSSnapshots", reflect.TypeOf((*MockLinodeClient)(nil).ListNFSSnapshots), ctx, spaceID, filesystemID, opts)
+}
+
 // ListNFSSpaces mocks base method.
 func (m *MockLinodeClient) ListNFSSpaces(ctx context.Context, opts *linodego.ListOptions) ([]linodego.NFSSpace, error) {
 	m.ctrl.T.Helper()
@@ -205,6 +279,21 @@ func (mr *MockLinodeClientMockRecorder) UpdateNFSFilesystemAccessPolicy(ctx, spa
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateNFSFilesystemAccessPolicy", reflect.TypeOf((*MockLinodeClient)(nil).UpdateNFSFilesystemAccessPolicy), ctx, spaceID, filesystemID, opts)
 }
 
+// UpdateNFSSnapshot mocks base method.
+func (m *MockLinodeClient) UpdateNFSSnapshot(ctx context.Context, spaceID, filesystemID, snapshotID int, opts linodego.NFSSnapshotUpdateOptions) (*linodego.NFSSnapshot, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateNFSSnapshot", ctx, spaceID, filesystemID, snapshotID, opts)
+	ret0, _ := ret[0].(*linodego.NFSSnapshot)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateNFSSnapshot indicates an expected call of UpdateNFSSnapshot.
+func (mr *MockLinodeClientMockRecorder) UpdateNFSSnapshot(ctx, spaceID, filesystemID, snapshotID, opts any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateNFSSnapshot", reflect.TypeOf((*MockLinodeClient)(nil).UpdateNFSSnapshot), ctx, spaceID, filesystemID, snapshotID, opts)
+}
+
 // WaitForNFSFilesystemAccessPolicyStatus mocks base method.
 func (m *MockLinodeClient) WaitForNFSFilesystemAccessPolicyStatus(ctx context.Context, spaceID, filesystemID int, status linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error) {
 	m.ctrl.T.Helper()
@@ -233,4 +322,19 @@ func (m *MockLinodeClient) WaitForNFSFilesystemStatus(ctx context.Context, space
 func (mr *MockLinodeClientMockRecorder) WaitForNFSFilesystemStatus(ctx, spaceID, filesystemID, status any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitForNFSFilesystemStatus", reflect.TypeOf((*MockLinodeClient)(nil).WaitForNFSFilesystemStatus), ctx, spaceID, filesystemID, status)
+}
+
+// WaitForNFSSnapshotStatus mocks base method.
+func (m *MockLinodeClient) WaitForNFSSnapshotStatus(ctx context.Context, spaceID, filesystemID, snapshotID int, status linodego.NFSSnapshotStatus) (*linodego.NFSSnapshot, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WaitForNFSSnapshotStatus", ctx, spaceID, filesystemID, snapshotID, status)
+	ret0, _ := ret[0].(*linodego.NFSSnapshot)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// WaitForNFSSnapshotStatus indicates an expected call of WaitForNFSSnapshotStatus.
+func (mr *MockLinodeClientMockRecorder) WaitForNFSSnapshotStatus(ctx, spaceID, filesystemID, snapshotID, status any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WaitForNFSSnapshotStatus", reflect.TypeOf((*MockLinodeClient)(nil).WaitForNFSSnapshotStatus), ctx, spaceID, filesystemID, snapshotID, status)
 }

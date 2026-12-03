@@ -83,8 +83,8 @@ sidecars:
         cpu: 25m
         memory: 64Mi
   snapshotter:
-    # Enable after snapshot APIs and driver snapshot RPCs are ready.
-    enabled: false
+    # Enable CSI snapshot RPCs for VolumeSnapshot and restore support.
+    enabled: true
     # CSI snapshotter sidecar image.
     repository: registry.k8s.io/sig-storage/csi-snapshotter
     tag: v8.2.0

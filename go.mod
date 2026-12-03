@@ -2,7 +2,7 @@ module github.com/linode/linode-filestorage-csi-driver
 
 go 1.27.0
 
-toolchain go1.27.3
+toolchain go1.27.4
 
 require (
 	github.com/container-storage-interface/spec v1.12.0
@@ -78,4 +78,4 @@ require (
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
 
-replace github.com/linode/linodego/v2 => github.com/linode/linodego/v2 v2.11.1-0.20261130152211-84192cc194b8
+replace github.com/linode/linodego/v2 => github.com/ashleydumaine/linodego/v2 v2.6.1-0.20261201221004-538cdb6c0711

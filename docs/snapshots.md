@@ -1,6 +1,4 @@
-# 📸 Snapshots and restore (not yet available)
-
-> **Snapshot support is not yet available.** This page describes planned behavior and may change before release.
+# 📸 Snapshots and restore
 
 A `VolumeSnapshot` maps to a Linode NFS snapshot, taken on the filesystem behind the source PVC. Restoring means cloning that snapshot into a brand new filesystem; snapshots are never restored in place.
 
@@ -20,7 +18,7 @@ A `VolumeSnapshot` maps to a Linode NFS snapshot, taken on the filesystem behind
 Two things have to be in place, and only one of them is inside this chart:
 
 1. **The snapshot CRDs.** `volumesnapshots`, `volumesnapshotcontents`, and `volumesnapshotclasses` from `snapshot.storage.k8s.io`. Kubernetes does not ship these; install them from [external-snapshotter](https://github.com/kubernetes-csi/external-snapshotter).
-2. **The `csi-snapshotter` sidecar.** Shipped in the chart but **disabled by default**:
+2. **The `csi-snapshotter` sidecar.** Shipped in and enabled by the chart by default:
 
    ```yaml
    sidecars:

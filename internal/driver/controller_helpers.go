@@ -15,6 +15,9 @@ import (
 	"github.com/linode/linodego/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	linodeclient "github.com/linode/linode-filestorage-csi-driver/pkg/linode-client"
+	"github.com/linode/linode-filestorage-csi-driver/pkg/util"
 )
 
 const (
@@ -551,13 +554,15 @@ func (s *ControllerServer) handleExistingFilesystem(ctx context.Context, existin
 	return &csi.CreateVolumeResponse{Volume: volume}, nil
 }
 
-// TODO: Restore NFS snapshot helpers when upstream linodego exposes the API.
-/*
 func (s *ControllerServer) restoreFromSnapshot(ctx context.Context, label string, source snapshotHandle, spaceID int, spacePolicy *linodego.NFSSpaceAccessPolicy, params *createVolumeParameters, capacityBytes int64) (*csi.CreateVolumeResponse, error) {
 	options := linodego.NFSSnapshotCloneOptions{
 		Label:   label,
-		Region:  params.region,
-		SpaceID: new(new(spaceID)),
+		SpaceID: new(spaceID),
+	}
+	if capacityBytes > 0 {
+		const bytesPerGiB = int64(1024 * 1024 * 1024)
+		sizeGiB := int((capacityBytes + bytesPerGiB - 1) / bytesPerGiB)
+		options.SizeGib = new(sizeGiB)
 	}
 	if params.tags != nil {
 		options.Tags = new(params.tags)
@@ -584,7 +589,6 @@ func (s *ControllerServer) restoreFromSnapshot(ctx context.Context, label string
 	}
 	return &csi.CreateVolumeResponse{Volume: volume}, nil
 }
-*/
 
 func (s *ControllerServer) setInitialSquashPolicy(ctx context.Context, spaceID, filesystemID int, squashPolicy linodego.NFSSquashPolicy) error {
 	policy, err := s.client.GetNFSFilesystemAccessPolicy(ctx, spaceID, filesystemID)
@@ -637,8 +641,6 @@ func (s *ControllerServer) setInitialSpaceSquashPolicy(ctx context.Context, spac
 	return nil
 }
 
-// TODO: Restore NFS snapshot helpers when upstream linodego exposes the API.
-/*
 func (s *ControllerServer) findSnapshotByLabel(ctx context.Context, handle volumeHandle, label string) (*linodego.NFSSnapshot, error) {
 	snapshots, err := s.client.ListNFSSnapshots(ctx, handle.spaceID, handle.filesystemID, &linodego.ListOptions{
 		PageOptions: &linodego.PageOptions{},
@@ -654,6 +656,7 @@ func (s *ControllerServer) findSnapshotByLabel(ctx context.Context, handle volum
 	}
 	return nil, nil //nolint:nilnil // Snapshot absence is the expected create path.
 }
+
 func (s *ControllerServer) snapshotLabelExistsInOtherFilesystem(ctx context.Context, handle volumeHandle, label string) (bool, error) {
 	filesystems, err := s.client.ListNFSFilesystems(ctx, handle.spaceID, &linodego.ListOptions{
 		PageOptions: &linodego.PageOptions{},
@@ -821,4 +824,3 @@ func paginateSnapshots(snapshots []linodego.NFSSnapshot, startingToken string, o
 
 	return snapshots[offset:end], nextToken, nil
 }
-*/

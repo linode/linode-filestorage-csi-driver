@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"net/http"
 	"slices"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
@@ -49,10 +50,6 @@ func (s *ControllerServer) CreateVolume(ctx context.Context, req *csi.CreateVolu
 	if err != nil {
 		return nil, err
 	}
-	if snapshot != nil {
-		// TODO: Remove this block and uncomment the snapshot restore logic when supported.
-		return nil, status.Error(codes.Unimplemented, "snapshot-based volume creation is temporarily unavailable")
-	}
 
 	params, err := parseCreateVolumeParameters(req.GetParameters())
 	if err != nil {
@@ -86,12 +83,11 @@ func (s *ControllerServer) CreateVolume(ctx context.Context, req *csi.CreateVolu
 		return s.handleExistingFilesystem(ctx, existing, &params, spacePolicy, req.GetCapacityRange(), snapshot)
 	}
 
-	// TODO: Remove the Unimplemented error above and uncomment this block when snapshot restore is supported.
-	// if snapshot != nil {
-	// 	// Snapshot restores target the cluster's region. Source-region validation is
-	// 	// deferred until cross-region CSI behavior is explicitly defined.
-	// 	return s.restoreFromSnapshot(ctx, label, *snapshot, space.ID, spacePolicy, &params, capacityBytes)
-	// }
+	if snapshot != nil {
+		// Snapshot restores target the cluster's region. Source-region validation is
+		// deferred until cross-region CSI behavior is explicitly defined.
+		return s.restoreFromSnapshot(ctx, label, *snapshot, space.ID, spacePolicy, &params, capacityBytes)
+	}
 
 	createOptions := linodego.NFSFilesystemCreateOptions{
 		Label:            label,
@@ -408,8 +404,6 @@ func (s *ControllerServer) ControllerGetVolume(ctx context.Context, req *csi.Con
 	}, nil
 }
 
-// TODO: Restore CSI snapshot RPCs when upstream linodego exposes the NFS snapshot API.
-/*
 func (s *ControllerServer) CreateSnapshot(ctx context.Context, req *csi.CreateSnapshotRequest) (*csi.CreateSnapshotResponse, error) {
 	klog.V(4).InfoS("handling controller rpc", "method", "CreateSnapshot")
 
@@ -520,4 +514,3 @@ func (s *ControllerServer) ListSnapshots(ctx context.Context, req *csi.ListSnaps
 	}
 	return s.listSnapshotsBySourceVolume(ctx, sourceVolumeID, req.GetStartingToken(), maxEntries)
 }
-*/
