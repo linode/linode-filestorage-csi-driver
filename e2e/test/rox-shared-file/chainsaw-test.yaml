@@ -8,40 +8,6 @@ spec:
   bindings:
     - name: storageClass
       value: (env('E2E_STORAGE_CLASS'))
-    - name: readerCheck
-      value: |
-        export LC_ALL=C
-        dir="/data/chainsaw-rox/$1"
-        file="$dir/fixture"
-        delete_file="$dir/delete-fixture"
-        expected='read-only fixture'
-
-        deny() {
-          operation=$1
-          shift
-          if output=$("$@" 2>&1); then
-            printf 'Unexpectedly allowed %s\n' "$operation" >&2
-            return 1
-          fi
-          case "$output" in
-            *'Read-only file system'*) ;;
-            *) printf '%s failed for the wrong reason: %s\n' "$operation" "$output" >&2; return 1 ;;
-          esac
-        }
-
-        test "$(stat -c '%a' "$dir")" = 777
-        test "$(stat -c '%a' "$file")" = 666
-        printf '%s\n' "$expected" | cmp - "$file"
-        printf '%s\n' "$expected" | cmp - "$delete_file"
-        test ! -e "$dir/new"
-        failed=0
-        deny create sh -c 'printf "%s\n" unexpected > "$1"' sh "$dir/new" || failed=1
-        deny modify sh -c 'printf "%s\n" unexpected >> "$1"' sh "$file" || failed=1
-        deny delete rm "$delete_file" || failed=1
-        test ! -e "$dir/new" || failed=1
-        printf '%s\n' "$expected" | cmp - "$file" || failed=1
-        printf '%s\n' "$expected" | cmp - "$delete_file" || failed=1
-        test "$failed" = 0
   steps:
     - name: provision one owned writable filesystem
       description: Check the existing class and confirm the single RWX claim owns its dynamically provisioned PV.
@@ -142,6 +108,12 @@ spec:
     - name: verify read-only mounts alongside a writer
       description: Seed the shared volume, check three readers, and recheck one reader while a writable mount on its node stays active.
       try:
+        - command:
+            entrypoint: cat
+            args: [reader-check.sh]
+            outputs:
+              - name: readerCheck
+                value: ($stdout)
         - command:
             timeout: 1m
             env:
