@@ -161,7 +161,7 @@ EOF
 kubectl wait --for=jsonpath='{.status.phase}'=Bound pvc/test-pvc --timeout=10m
 ```
 
-The filesystem activation wait has a five-minute timeout; this is not the expected provisioning duration. The driver reads the Space access policy only for its mTLS mode; it does not validate, wait on, or update it. Make sure the policy is enabled, `active`, and admits the test cluster's VPC before this step, or the PVC binds and the mount in the next step fails.
+The filesystem activation wait uses the `csi-provisioner` RPC deadline. The Helm chart defaults that deadline to five minutes. The driver reads the Space access policy only for its mTLS mode; it does not validate, wait on, or update it. Make sure the policy is enabled, `active`, and admits the test cluster's VPC before this step, or the PVC binds and the mount in the next step fails.
 
 **3. Mounting, and the multi-node case that matters most.**
 
@@ -236,9 +236,9 @@ Things worth deliberately breaking while you are in here, because each one exerc
 
 ## 🪚 Chainsaw storage E2E
 
-Run this suite only on an authorized cluster with the driver installed and at least three schedulable nodes. Use an existing StorageClass that points to an existing Space. Chainsaw creates and deletes a namespace for each test. It leaves the StorageClass and Space unchanged.
+Run this suite only on an authorized cluster with the driver installed. Use an existing StorageClass that points to an existing NFS Space. The read-write, read-only, and expansion tests need at least three schedulable nodes. The squash-policy test creates temporary StorageClasses from the existing class. Chainsaw creates and deletes a namespace for each test. It leaves the existing StorageClass and Space unchanged.
 
-Set `KUBECONFIG` to the cluster's kubeconfig path. Set `E2E_STORAGE_CLASS` to the StorageClass name:
+To run the full suite, set `KUBECONFIG`, `E2E_STORAGE_CLASS`, and the scenario-specific API inputs documented below:
 
 ```sh
 KUBECONFIG=/path/to/test.kubeconfig E2E_STORAGE_CLASS=<storage-class-name> mise run e2e-test
@@ -295,6 +295,18 @@ mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/online-expansion
 ```
 
 The test uses a Chainsaw-owned ephemeral namespace and never changes the StorageClass or Space. A YAML-anchored cleanup operation removes all test files and verifies the filesystem root is empty. The same operation runs on success and from the test-level catch. If the bound claim has no ready cleanup mount, it reapplies the existing cleanup Pod manifest. Cleanup errors propagate; Chainsaw owns namespace and PVC teardown, with no custom finalizer.
+
+### Filesystem squash policies
+
+This test uses temporary StorageClasses and RWX PVCs to verify `none`, `root_squash`, and `all_squash`. Use a Space that admits the cluster and a driver configured with `space` access-policy mode. The temporary classes reuse the CSI parameters from `E2E_STORAGE_CLASS` and override only the test tag and squash policy.
+
+The test reads each provisioned filesystem's access policy from the API. Set `KUBECONFIG`, the full `LINODE_URL` including any version path, and a `LINODE_TOKEN` that can read NFS filesystem access policies. `LINODE_CA` is optional for a private CA.
+
+Run the three cases:
+
+```sh
+mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/filesystem-squash
+```
 
 ## 🧷 CSI sanity
 

@@ -248,7 +248,9 @@ sequenceDiagram
 
 `ControllerUnpublishVolume` is the mirror image and is idempotent in three ways: an empty node ID succeeds, a 404 on the filesystem succeeds, and a Linode that is not in the ACL succeeds. When it does remove an ID it preserves the policy's existing `enabled` value rather than forcing it.
 
-The update always re-sends `Label`, `Enabled`, `LinodeIDs`, and `SquashPolicy` (and `Protocols` when set), because the API treats the update as a replacement of the policy.
+If the policy is enabled and the last Linode ID is removed, unpublish sets `inherit: true`. The filesystem then uses the Space's VPC rules.
+
+The update resends `Enabled`, `LinodeIDs`, `SquashPolicy`, and `Protocols` when set. The API replaces the policy on update and does not accept a filesystem label on this endpoint.
 
 In the default `space` mode, the controller does not advertise these RPCs and the chart sets `attachRequired: false`. Kubernetes proceeds directly to the node mount after scheduling and creates no `VolumeAttachment`.
 
@@ -306,7 +308,7 @@ Which key each RPC locks:
 
 Note that the locks are per-process. The controller runs with `--leader-election` on its sidecars, so only one controller acts at a time; the node locks only ever need to cover one node's kubelet.
 
-Every long-running Linode operation is wrapped in `waitContext`, a 5 minute `context.WithTimeout`. A wait that outlives it returns `DeadlineExceeded` rather than hanging, and the sidecar retries.
+The driver passes the CSI RPC context to Linode API calls and readiness waits. The sidecar deadline applies to the whole RPC, not to each wait separately.
 
 ## 🚨 Error mapping
 
@@ -323,7 +325,7 @@ The gRPC codes the driver returns follow the [CSI specification](https://github.
 | 429, 502, 503, 504 | `Unavailable` | Retried |
 | anything else | `Internal` | Retried |
 
-`linodeWaitError` adds the two context cases on top, mapping `context.Canceled` to `Canceled` and `context.DeadlineExceeded` to `DeadlineExceeded` before deferring to `linodeError`.
+If the CSI request context causes a failed Linode request or readiness wait, the driver returns `Canceled` or `DeadlineExceeded`. A Linode API error keeps its mapped gRPC code and backend message even if the CSI request context ends before the driver handles the error.
 
 ## 🐳 Image build shape
 

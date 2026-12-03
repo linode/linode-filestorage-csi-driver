@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
@@ -270,36 +273,52 @@ func TestSetInitialSquashPolicyReconcilesSpaceMode(t *testing.T) {
 	} {
 		t.Run(string(squash), func(t *testing.T) {
 			env := newControllerTestEnv(t)
+			// Everything except inheritance already matches; the update is still required.
 			policy := &linodego.NFSFilesystemAccessPolicy{
-				Label:        "policy-a",
-				FilesystemID: 456,
-				SquashPolicy: squash,
-				Protocols:    []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
-				Status:       linodego.NFSAccessPolicyStatusActive,
+				Label: "policy-a", FilesystemID: 456, Enabled: true, SquashPolicy: squash,
+				Protocols: []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
+				Status:    linodego.NFSAccessPolicyStatusActive,
 			}
 			want := linodego.NFSFilesystemAccessPolicyUpdateOptions{
-				Label:        new(policy.Label),
-				Enabled:      new(true),
-				LinodeIDs:    new([]int{}),
-				SquashPolicy: new(squash),
-				Protocols:    new(policy.Protocols),
+				Inherit: new(true), Enabled: new(true), LinodeIDs: new([]int{}),
+				SquashPolicy: new(squash), Protocols: new(policy.Protocols),
 			}
+			active := *policy
+			active.Inherit = true
 			gomock.InOrder(
 				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil),
-				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, want).Return(&linodego.NFSFilesystemAccessPolicy{Status: linodego.NFSAccessPolicyStatusUpdating}, nil),
-				env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&linodego.NFSFilesystemAccessPolicy{Enabled: true, SquashPolicy: squash, Status: linodego.NFSAccessPolicyStatusActive}, nil),
+				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, want).Return(nil, nil),
+				env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&active, nil),
 			)
 			if err := env.server.setInitialSquashPolicy(t.Context(), 123, 456, squash); err != nil {
 				t.Fatalf("setInitialSquashPolicy() error = %v", err)
 			}
 		})
 	}
+	t.Run("clears stale node ACL even when inheritance and squash match", func(t *testing.T) {
+		env := newControllerTestEnv(t)
+		policy := linodego.NFSFilesystemAccessPolicy{
+			Enabled: true, Inherit: true, SquashPolicy: linodego.NFSSquashPolicyRootSquash, LinodeACL: testLinodeACL(101),
+			Protocols: []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
+			Status:    linodego.NFSAccessPolicyStatusActive,
+		}
+		active := policy
+		active.LinodeACL = nil
+		want := testFilesystemPolicyUpdate(true, new(true), []int{}, policy.SquashPolicy)
+		gomock.InOrder(
+			env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(&policy, nil),
+			env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, want).Return(nil, nil),
+			env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&active, nil),
+		)
+		if err := env.server.setInitialSquashPolicy(t.Context(), 123, 456, policy.SquashPolicy); err != nil {
+			t.Fatalf("setInitialSquashPolicy() error = %v", err)
+		}
+	})
 }
 
 func TestSetInitialSquashPolicyNodeACL(t *testing.T) {
 	tests := []struct {
 		name        string
-		mode        AccessPolicyMode
 		enabled     bool
 		squash      linodego.NFSSquashPolicy
 		ids         []int
@@ -307,26 +326,20 @@ func TestSetInitialSquashPolicyNodeACL(t *testing.T) {
 		wantIDs     []int
 	}{
 		{
-			name: "space mode clears stale node ACL even when squash matches",
-			mode: AccessPolicyModeSpace, enabled: true, squash: linodego.NFSSquashPolicyRootSquash,
-			ids:         []int{101},
-			wantEnabled: true, wantIDs: []int{},
+			name:   "node mode preserves disabled policy and node ACL",
+			squash: linodego.NFSSquashPolicyNone,
+			ids:    []int{101, 202}, wantIDs: []int{101, 202},
 		},
 		{
-			name: "node mode preserves disabled policy and node ACL",
-			mode: AccessPolicyModeNode, squash: linodego.NFSSquashPolicyNone,
-			ids: []int{101, 202}, wantIDs: []int{101, 202},
-		},
-		{
-			name: "node mode preserves enabled policy and node ACL",
-			mode: AccessPolicyModeNode, enabled: true, squash: linodego.NFSSquashPolicyNone,
+			name:    "node mode preserves enabled policy and node ACL",
+			enabled: true, squash: linodego.NFSSquashPolicyNone,
 			ids: []int{303, 404}, wantEnabled: true, wantIDs: []int{303, 404},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			env := newControllerTestEnv(t)
-			env.server.driver.accessPolicyMode = tt.mode
+			env.server.driver.accessPolicyMode = AccessPolicyModeNode
 			policy := &linodego.NFSFilesystemAccessPolicy{
 				Label:        "policy-a",
 				Enabled:      tt.enabled,
@@ -335,7 +348,6 @@ func TestSetInitialSquashPolicyNodeACL(t *testing.T) {
 				Protocols:    []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
 			}
 			want := linodego.NFSFilesystemAccessPolicyUpdateOptions{
-				Label:        new(policy.Label),
 				Enabled:      new(tt.wantEnabled),
 				LinodeIDs:    new(tt.wantIDs),
 				SquashPolicy: new(linodego.NFSSquashPolicyRootSquash),
@@ -353,25 +365,89 @@ func TestSetInitialSquashPolicyNodeACL(t *testing.T) {
 	}
 }
 
-func TestSetInitialSquashPolicyWaitsForMatchingUpdatingPolicy(t *testing.T) {
+func TestSetInitialSquashPolicyWaitsForTransientUpdatingPolicy(t *testing.T) {
 	env := newControllerTestEnv(t)
 	policy := &linodego.NFSFilesystemAccessPolicy{
 		FilesystemID: 456,
-		Enabled:      true,
 		SquashPolicy: linodego.NFSSquashPolicyRootSquash,
 		Status:       linodego.NFSAccessPolicyStatusUpdating,
 	}
+	active := *policy
+	active.Enabled = true
+	active.Inherit = true
+	active.Status = linodego.NFSAccessPolicyStatusActive
 	gomock.InOrder(
 		env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil),
-		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&linodego.NFSFilesystemAccessPolicy{
-			FilesystemID: 456,
-			SquashPolicy: linodego.NFSSquashPolicyRootSquash,
-			Status:       linodego.NFSAccessPolicyStatusActive,
-		}, nil),
+		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&active, nil),
 	)
 
 	if err := env.server.setInitialSquashPolicy(t.Context(), 123, 456, linodego.NFSSquashPolicyRootSquash); err != nil {
 		t.Fatalf("setInitialSquashPolicy() error = %v", err)
+	}
+}
+
+func TestFilesystemPolicyWaitUsesRPCDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		env := newControllerTestEnv(t)
+		deadline := time.Now().Add(10 * time.Minute)
+		ctx, cancel := context.WithDeadline(t.Context(), deadline)
+		defer cancel()
+		env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(&linodego.NFSFilesystemAccessPolicy{Status: linodego.NFSAccessPolicyStatusUpdating}, nil)
+		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).
+			DoAndReturn(func(ctx context.Context, _, _ int, _ linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error) {
+				<-ctx.Done()
+				return nil, fmt.Errorf("backend poll interrupted: %w", ctx.Err())
+			})
+
+		err := env.server.setInitialSquashPolicy(ctx, 123, 456, linodego.NFSSquashPolicyRootSquash)
+		if status.Code(err) != codes.DeadlineExceeded || time.Now().Before(deadline) {
+			t.Fatalf("wait returned %v at %v, want DeadlineExceeded at %v", err, time.Now(), deadline)
+		}
+	})
+}
+
+func TestSetInitialSquashPolicySkipsMatchingActivePolicy(t *testing.T) {
+	env := newControllerTestEnv(t)
+	policy := &linodego.NFSFilesystemAccessPolicy{Enabled: true, Inherit: true, SquashPolicy: linodego.NFSSquashPolicyRootSquash, Status: linodego.NFSAccessPolicyStatusActive}
+	env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil)
+	if err := env.server.setInitialSquashPolicy(t.Context(), 123, 456, policy.SquashPolicy); err != nil {
+		t.Fatalf("setInitialSquashPolicy() error = %v", err)
+	}
+}
+
+func TestSetInitialSquashPolicyReconcilesSettledPolicy(t *testing.T) {
+	env := newControllerTestEnv(t)
+	updating := &linodego.NFSFilesystemAccessPolicy{Status: linodego.NFSAccessPolicyStatusUpdating}
+	settled := &linodego.NFSFilesystemAccessPolicy{
+		Enabled: true, Inherit: true, SquashPolicy: linodego.NFSSquashPolicyNone,
+		Status: linodego.NFSAccessPolicyStatusActive, Protocols: []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
+	}
+	active := *settled
+	active.SquashPolicy = linodego.NFSSquashPolicyAllSquash
+	want := testFilesystemPolicyUpdate(true, new(true), []int{}, active.SquashPolicy)
+	gomock.InOrder(
+		env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(updating, nil),
+		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(settled, nil),
+		env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, want).Return(nil, nil),
+		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&active, nil),
+	)
+	if err := env.server.setInitialSquashPolicy(t.Context(), 123, 456, active.SquashPolicy); err != nil {
+		t.Fatalf("setInitialSquashPolicy() error = %v", err)
+	}
+}
+
+func TestSetInitialSquashPolicyRejectsUninheritedActivePolicy(t *testing.T) {
+	env := newControllerTestEnv(t)
+	policy := &linodego.NFSFilesystemAccessPolicy{Enabled: true, SquashPolicy: linodego.NFSSquashPolicyAllSquash, Status: linodego.NFSAccessPolicyStatusActive}
+	gomock.InOrder(
+		env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil),
+		env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, linodego.NFSFilesystemAccessPolicyUpdateOptions{
+			Inherit: new(true), Enabled: new(true), LinodeIDs: new([]int{}), SquashPolicy: new(policy.SquashPolicy),
+		}).Return(nil, nil),
+		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(policy, nil),
+	)
+	if err := env.server.setInitialSquashPolicy(t.Context(), 123, 456, policy.SquashPolicy); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("setInitialSquashPolicy() error = %v, want FailedPrecondition", err)
 	}
 }
 
@@ -532,11 +608,12 @@ func TestLinodeError(t *testing.T) {
 		{name: "service unavailable", err: linodeAPIError(http.StatusServiceUnavailable), wantCode: codes.Unavailable},
 		{name: "gateway timeout", err: linodeAPIError(http.StatusGatewayTimeout), wantCode: codes.Unavailable},
 		{name: "fallback", err: errors.New("boom"), wantCode: codes.Internal},
+		{name: "HTTP client timeout while RPC is active", err: fmt.Errorf("HTTP client timeout: %w", context.DeadlineExceeded), wantCode: codes.Internal},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := linodeError(tt.err, "test")
+			err := linodeError(t.Context(), tt.err, "test")
 			if status.Code(err) != tt.wantCode {
 				t.Fatalf("linodeError() code = %v, want %v", status.Code(err), tt.wantCode)
 			}
@@ -544,25 +621,13 @@ func TestLinodeError(t *testing.T) {
 	}
 }
 
-func TestLinodeWaitError(t *testing.T) {
-	tests := []struct {
-		name     string
-		err      error
-		wantCode codes.Code
-	}{
-		{name: "nil"},
-		{name: "context canceled", err: context.Canceled, wantCode: codes.Canceled},
-		{name: "context deadline exceeded", err: context.DeadlineExceeded, wantCode: codes.DeadlineExceeded},
-		{name: "unavailable", err: linodeAPIError(http.StatusServiceUnavailable), wantCode: codes.Unavailable},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := linodeWaitError(tt.err, "wait")
-			if status.Code(err) != tt.wantCode {
-				t.Fatalf("linodeWaitError() code = %v, want %v", status.Code(err), tt.wantCode)
-			}
-		})
+func TestLinodeErrorPreservesBackendFailureAfterRPCDeadline(t *testing.T) {
+	ctx, cancel := context.WithDeadline(t.Context(), time.Time{})
+	defer cancel()
+	backendErr := &linodego.Error{Code: http.StatusForbidden, Message: "backend denied the request"}
+	got := status.Convert(linodeError(ctx, backendErr, "get NFS filesystem access policy"))
+	if got.Code() != codes.PermissionDenied || !strings.Contains(got.Message(), backendErr.Message) {
+		t.Fatalf("linodeError() = %v, want PermissionDenied with the backend reason", got.Err())
 	}
 }
 

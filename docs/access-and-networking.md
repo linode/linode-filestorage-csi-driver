@@ -77,7 +77,7 @@ curl -sS -H "Authorization: Bearer ${LINODE_API_TOKEN}" \
 
 Provisioning and uninstalling the driver never add or remove VPC entries. If the policy changes after a volume is provisioned, mounts that were working can start failing. After the Space owner corrects the policy and it returns to `active`, the kubelet's mount retries succeed without changes on the Kubernetes side.
 
-In `space` mode, the controller does not advertise `PUBLISH_UNPUBLISH_VOLUME` and the `CSIDriver` has `attachRequired: false`. Kubernetes mounts a scheduled volume without creating a `VolumeAttachment`. When the StorageClass explicitly sets `filesystem-root-squash`, provisioning enables the filesystem access policy with an empty Linode ACL so the squash setting takes effect. The empty ACL uses Space-level VPC admission, without adding node IDs. When the parameter is omitted or blank, the driver leaves the filesystem policy unchanged.
+In `space` mode, the controller does not advertise `PUBLISH_UNPUBLISH_VOLUME` and the `CSIDriver` has `attachRequired: false`. Kubernetes mounts a scheduled volume without creating a `VolumeAttachment`. When the StorageClass explicitly sets `filesystem-root-squash`, provisioning enables the filesystem access policy with `inherit: true` and no Linode IDs. The policy uses the Space's VPC ranges for admission. The driver checks the inheritance and squash settings after the policy becomes active. When the parameter is omitted or blank, the driver leaves the filesystem policy unchanged.
 
 ### Filesystem access policy: the Linode ACL
 
@@ -89,9 +89,9 @@ Scope: one filesystem. The node ACL is maintained only in `node` mode; the squas
 
 | State | Action |
 | --- | --- |
-| Linode already in the ACL and the policy is enabled | Return success immediately, no API write |
-| Linode already in the ACL but the policy is disabled | Rewrite the policy with `enabled: true`, then wait for active |
-| Linode not in the ACL | Append it, set `enabled: true`, then wait for active |
+| Linode already in the ACL and the policy is enabled without inheritance | Return success immediately, no API write |
+| Linode already in the ACL but the policy is disabled or inherits from the Space | Set `enabled: true` and `inherit: false`, then wait for active |
+| Linode not in the ACL | Append it, set `enabled: true` and `inherit: false`, then wait for active |
 
 **On unpublish:**
 
@@ -101,10 +101,11 @@ Scope: one filesystem. The node ACL is maintained only in `node` mode; the squas
 | Filesystem already deleted (`404`) | Return success, so the detach does not block PV cleanup |
 | Linode not in the ACL | Return success, no API write |
 | Linode in the ACL | Remove it, preserve the current `enabled` value, then wait for active |
+| Last Linode in an enabled ACL | Remove it, set `inherit: true`, then wait for active |
 
-Both operations preserve the policy's label, squash policy, and protocol list, because the backend's update endpoint is a full replace and dropping a field would reset it.
+Both operations resend the squash policy and any configured protocols, because the backend replaces the policy on update. The label belongs to the filesystem and is not an access-policy setting.
 
-Publish **enables** the policy but unpublish does not disable it. A filesystem whose last node has detached keeps an enabled policy with an empty ACL. **An empty ACL uses Space-level VPC admission, so it must not be treated as a deny-all policy.**
+Publish **enables** the policy. Unpublish does not change `enabled`. After the last node detaches from an enabled policy, the policy has an empty ACL and inherits the Space's VPC rules. **This is not a deny-all policy.**
 
 In `node` mode, `ControllerGetVolume` surfaces the Linode IDs currently in the ACL as published node IDs. That status can disagree with reality if someone edits the ACL by hand.
 
