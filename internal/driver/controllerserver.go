@@ -93,7 +93,7 @@ func (s *ControllerServer) CreateVolume(ctx context.Context, req *csi.CreateVolu
 	createOptions := linodego.NFSFilesystemCreateOptions{
 		Label:            label,
 		Region:           params.region,
-		MaxCapacityBytes: capacityBytes,
+		MaxCapacityBytes: new(capacityBytes),
 		ProtocolVersions: new([]linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4}),
 	}
 	if params.tags != nil {
@@ -169,17 +169,18 @@ func (s *ControllerServer) ControllerPublishVolume(ctx context.Context, req *csi
 	}
 	linodeIDs := filesystemPolicyLinodeIDs(policy)
 	if slices.Contains(linodeIDs, linodeID) {
-		if policy.Enabled {
+		if policy.Enabled && !policy.Inherit {
 			return &csi.ControllerPublishVolumeResponse{}, nil
 		}
 	} else {
 		linodeIDs = append(linodeIDs, linodeID)
 	}
 
-	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, handle.spaceID, handle.filesystemID, filesystemPolicyUpdate(policy, true, linodeIDs)); err != nil {
+	options := filesystemPolicyUpdate(true, new(false), linodeIDs, policy.SquashPolicy, policy.Protocols)
+	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, handle.spaceID, handle.filesystemID, options); err != nil {
 		return nil, linodeError(err, "update NFS filesystem access policy")
 	}
-	if err := s.waitForFilesystemAccessPolicyActive(ctx, handle.spaceID, handle.filesystemID); err != nil {
+	if _, err := s.waitForFilesystemAccessPolicyActive(ctx, handle.spaceID, handle.filesystemID); err != nil {
 		return nil, err
 	}
 
@@ -221,10 +222,16 @@ func (s *ControllerServer) ControllerUnpublishVolume(ctx context.Context, req *c
 	updatedIDs := slices.DeleteFunc(linodeIDs, func(existing int) bool {
 		return existing == linodeID
 	})
-	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, handle.spaceID, handle.filesystemID, filesystemPolicyUpdate(policy, policy.Enabled, updatedIDs)); err != nil {
+	var inherit *bool
+	if policy.Enabled && len(updatedIDs) == 0 {
+		// The API requires inheritance for an enabled policy with no Linode IDs.
+		inherit = new(true)
+	}
+	options := filesystemPolicyUpdate(policy.Enabled, inherit, updatedIDs, policy.SquashPolicy, policy.Protocols)
+	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, handle.spaceID, handle.filesystemID, options); err != nil {
 		return nil, linodeError(err, "update NFS filesystem access policy")
 	}
-	if err := s.waitForFilesystemAccessPolicyActive(ctx, handle.spaceID, handle.filesystemID); err != nil {
+	if _, err := s.waitForFilesystemAccessPolicyActive(ctx, handle.spaceID, handle.filesystemID); err != nil {
 		return nil, err
 	}
 
