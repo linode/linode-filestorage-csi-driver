@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
@@ -383,6 +386,26 @@ func TestSetInitialSquashPolicyWaitsForTransientUpdatingPolicy(t *testing.T) {
 	}
 }
 
+func TestFilesystemPolicyWaitUsesRPCDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		env := newControllerTestEnv(t)
+		deadline := time.Now().Add(10 * time.Minute)
+		ctx, cancel := context.WithDeadline(t.Context(), deadline)
+		defer cancel()
+		env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(&linodego.NFSFilesystemAccessPolicy{Status: linodego.NFSAccessPolicyStatusUpdating}, nil)
+		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).
+			DoAndReturn(func(ctx context.Context, _, _ int, _ linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error) {
+				<-ctx.Done()
+				return nil, fmt.Errorf("backend poll interrupted: %w", ctx.Err())
+			})
+
+		err := env.server.setInitialSquashPolicy(ctx, 123, 456, linodego.NFSSquashPolicyRootSquash)
+		if status.Code(err) != codes.DeadlineExceeded || time.Now().Before(deadline) {
+			t.Fatalf("wait returned %v at %v, want DeadlineExceeded at %v", err, time.Now(), deadline)
+		}
+	})
+}
+
 func TestSetInitialSquashPolicySkipsMatchingActivePolicy(t *testing.T) {
 	env := newControllerTestEnv(t)
 	policy := &linodego.NFSFilesystemAccessPolicy{Enabled: true, Inherit: true, SquashPolicy: linodego.NFSSquashPolicyRootSquash, Status: linodego.NFSAccessPolicyStatusActive}
@@ -585,11 +608,12 @@ func TestLinodeError(t *testing.T) {
 		{name: "service unavailable", err: linodeAPIError(http.StatusServiceUnavailable), wantCode: codes.Unavailable},
 		{name: "gateway timeout", err: linodeAPIError(http.StatusGatewayTimeout), wantCode: codes.Unavailable},
 		{name: "fallback", err: errors.New("boom"), wantCode: codes.Internal},
+		{name: "HTTP client timeout while RPC is active", err: fmt.Errorf("HTTP client timeout: %w", context.DeadlineExceeded), wantCode: codes.Internal},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := linodeError(tt.err, "test")
+			err := linodeError(t.Context(), tt.err, "test")
 			if status.Code(err) != tt.wantCode {
 				t.Fatalf("linodeError() code = %v, want %v", status.Code(err), tt.wantCode)
 			}
@@ -597,25 +621,13 @@ func TestLinodeError(t *testing.T) {
 	}
 }
 
-func TestLinodeWaitError(t *testing.T) {
-	tests := []struct {
-		name     string
-		err      error
-		wantCode codes.Code
-	}{
-		{name: "nil"},
-		{name: "context canceled", err: context.Canceled, wantCode: codes.Canceled},
-		{name: "context deadline exceeded", err: context.DeadlineExceeded, wantCode: codes.DeadlineExceeded},
-		{name: "unavailable", err: linodeAPIError(http.StatusServiceUnavailable), wantCode: codes.Unavailable},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := linodeWaitError(tt.err, "wait")
-			if status.Code(err) != tt.wantCode {
-				t.Fatalf("linodeWaitError() code = %v, want %v", status.Code(err), tt.wantCode)
-			}
-		})
+func TestLinodeErrorPreservesBackendFailureAfterRPCDeadline(t *testing.T) {
+	ctx, cancel := context.WithDeadline(t.Context(), time.Time{})
+	defer cancel()
+	backendErr := &linodego.Error{Code: http.StatusForbidden, Message: "backend denied the request"}
+	got := status.Convert(linodeError(ctx, backendErr, "get NFS filesystem access policy"))
+	if got.Code() != codes.PermissionDenied || !strings.Contains(got.Message(), backendErr.Message) {
+		t.Fatalf("linodeError() = %v, want PermissionDenied with the backend reason", got.Err())
 	}
 }
 

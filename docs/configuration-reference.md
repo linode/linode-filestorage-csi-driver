@@ -31,7 +31,7 @@ The binary is configured entirely through the environment. There is no config fi
 
 `main.loadConfig` reads `LINODE_TOKEN`, `TIMEOUT`, `LINODE_CA`, `DRIVER_ROLE`, `CSI_ENDPOINT`, `NODE_NAME`, `NFS_ACCESS_POLICY_MODE`, and `KUBECONFIG` at startup and passes configuration explicitly into driver setup. The node role ignores `KUBECONFIG`. `LINODE_URL` and `LINODE_API_VERSION` are consumed by `linodego` directly from the environment.
 
-`TIMEOUT` bounds a single API call, not an operation. Operations that wait for a resource to become active are bounded separately by a fixed 5-minute internal deadline, which is not configurable.
+`TIMEOUT` bounds a single Linode API request. Readiness waits use the CSI caller's deadline for the entire RPC. In the Helm chart, `sidecars.provisioner.timeout` and `sidecars.attacher.timeout` default to `5m`.
 
 ## 🚩 Command-line flags
 
