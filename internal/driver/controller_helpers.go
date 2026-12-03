@@ -602,8 +602,8 @@ func (s *ControllerServer) setInitialSquashPolicy(ctx context.Context, spaceID, 
 	}
 	// Always wait for the policy status. A retried CreateVolume can observe the
 	// requested squash value while an earlier asynchronous update is still pending.
-	_, err = s.waitForFilesystemAccessPolicyActive(ctx, spaceID, filesystemID)
-	return err
+	_, err = s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive)
+	return linodeError(ctx, err, "wait for NFS filesystem access policy active")
 }
 
 func (s *ControllerServer) setInitialSpaceSquashPolicy(ctx context.Context, spaceID, filesystemID int, policy *linodego.NFSFilesystemAccessPolicy, squashPolicy linodego.NFSSquashPolicy) error {
@@ -613,9 +613,9 @@ func (s *ControllerServer) setInitialSpaceSquashPolicy(ctx context.Context, spac
 	}
 	// An in-flight update can report transient policy fields. Reconcile only the settled policy.
 	if policy.Status == linodego.NFSAccessPolicyStatusUpdating {
-		active, err := s.waitForFilesystemAccessPolicyActive(ctx, spaceID, filesystemID)
+		active, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive)
 		if err != nil {
-			return err
+			return linodeError(ctx, err, "wait for NFS filesystem access policy active")
 		}
 		policy = active
 	}
@@ -627,19 +627,14 @@ func (s *ControllerServer) setInitialSpaceSquashPolicy(ctx context.Context, spac
 	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, spaceID, filesystemID, options); err != nil {
 		return linodeError(ctx, err, "update inherited NFS filesystem squash policy")
 	}
-	active, err := s.waitForFilesystemAccessPolicyActive(ctx, spaceID, filesystemID)
+	active, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive)
 	if err != nil {
-		return err
+		return linodeError(ctx, err, "wait for NFS filesystem access policy active")
 	}
 	if !matches(active) {
 		return status.Errorf(codes.FailedPrecondition, "NFS filesystem access policy for %d/%d is active without the requested inheritance and squash policy %q", spaceID, filesystemID, squashPolicy)
 	}
 	return nil
-}
-
-func (s *ControllerServer) waitForFilesystemAccessPolicyActive(ctx context.Context, spaceID, filesystemID int) (*linodego.NFSFilesystemAccessPolicy, error) {
-	policy, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive)
-	return policy, linodeError(ctx, err, "wait for NFS filesystem access policy active")
 }
 
 // TODO: Restore NFS snapshot helpers when upstream linodego exposes the API.

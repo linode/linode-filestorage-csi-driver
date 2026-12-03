@@ -181,8 +181,8 @@ func (s *ControllerServer) ControllerPublishVolume(ctx context.Context, req *csi
 	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, handle.spaceID, handle.filesystemID, options); err != nil {
 		return nil, linodeError(ctx, err, "update NFS filesystem access policy")
 	}
-	if _, err := s.waitForFilesystemAccessPolicyActive(ctx, handle.spaceID, handle.filesystemID); err != nil {
-		return nil, err
+	if _, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, handle.spaceID, handle.filesystemID, linodego.NFSAccessPolicyStatusActive); err != nil {
+		return nil, linodeError(ctx, err, "wait for NFS filesystem access policy active")
 	}
 
 	return &csi.ControllerPublishVolumeResponse{}, nil
@@ -232,8 +232,8 @@ func (s *ControllerServer) ControllerUnpublishVolume(ctx context.Context, req *c
 	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, handle.spaceID, handle.filesystemID, options); err != nil {
 		return nil, linodeError(ctx, err, "update NFS filesystem access policy")
 	}
-	if _, err := s.waitForFilesystemAccessPolicyActive(ctx, handle.spaceID, handle.filesystemID); err != nil {
-		return nil, err
+	if _, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, handle.spaceID, handle.filesystemID, linodego.NFSAccessPolicyStatusActive); err != nil {
+		return nil, linodeError(ctx, err, "wait for NFS filesystem access policy active")
 	}
 
 	return &csi.ControllerUnpublishVolumeResponse{}, nil

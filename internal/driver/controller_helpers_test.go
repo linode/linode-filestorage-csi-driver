@@ -392,13 +392,14 @@ func TestFilesystemPolicyWaitUsesRPCDeadline(t *testing.T) {
 		deadline := time.Now().Add(10 * time.Minute)
 		ctx, cancel := context.WithDeadline(t.Context(), deadline)
 		defer cancel()
+		env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(&linodego.NFSFilesystemAccessPolicy{Status: linodego.NFSAccessPolicyStatusUpdating}, nil)
 		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).
 			DoAndReturn(func(ctx context.Context, _, _ int, _ linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error) {
 				<-ctx.Done()
 				return nil, fmt.Errorf("backend poll interrupted: %w", ctx.Err())
 			})
 
-		_, err := env.server.waitForFilesystemAccessPolicyActive(ctx, 123, 456)
+		err := env.server.setInitialSquashPolicy(ctx, 123, 456, linodego.NFSSquashPolicyRootSquash)
 		if status.Code(err) != codes.DeadlineExceeded || time.Now().Before(deadline) {
 			t.Fatalf("wait returned %v at %v, want DeadlineExceeded at %v", err, time.Now(), deadline)
 		}
