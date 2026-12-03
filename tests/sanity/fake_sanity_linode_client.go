@@ -274,8 +274,8 @@ func (c *fakeSanityLinodeClient) UpdateNFSFilesystemAccessPolicy(_ context.Conte
 		return nil, err
 	}
 	policy := c.filesystemPolicy[filesystemID]
-	if opts.Label != nil {
-		policy.Label = *opts.Label
+	if opts.Inherit != nil {
+		policy.Inherit = *opts.Inherit
 	}
 	if opts.Enabled != nil {
 		policy.Enabled = *opts.Enabled
@@ -303,13 +303,13 @@ func (c *fakeSanityLinodeClient) UpdateNFSFilesystemAccessPolicy(_ context.Conte
 }
 
 func (c *fakeSanityLinodeClient) WaitForNFSFilesystemAccessPolicyStatus(_ context.Context, spaceID, filesystemID int, status linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error) {
+	if status != linodego.NFSAccessPolicyStatusActive {
+		return nil, fakeSanityInvalid("NFS filesystem access policy is only available in active status")
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, err := c.filesystemLocked(spaceID, filesystemID); err != nil {
 		return nil, err
-	}
-	if status != linodego.NFSAccessPolicyStatusActive {
-		return nil, fakeSanityInvalid("NFS filesystem access policy is only available in active status")
 	}
 	policy := c.filesystemPolicy[filesystemID]
 	policy.Status = linodego.NFSAccessPolicyStatusActive
@@ -570,8 +570,12 @@ func validateSanityFilesystemPolicy(opts linodego.NFSFilesystemAccessPolicyUpdat
 
 func newSanityFilesystem(id, spaceID int, opts linodego.NFSFilesystemCreateOptions, sourceSnapshotID *int) linodego.NFSFilesystem {
 	now := time.Now().UTC()
+	var capacityBytes int64
+	if opts.MaxCapacityBytes != nil {
+		capacityBytes = *opts.MaxCapacityBytes
+	}
 	return linodego.NFSFilesystem{
-		ID: id, SpaceID: spaceID, Label: opts.Label, Region: opts.Region, MaxCapacityBytes: opts.MaxCapacityBytes,
+		ID: id, SpaceID: spaceID, Label: opts.Label, Region: opts.Region, MaxCapacityBytes: capacityBytes,
 		ProtocolVersions: append([]linodego.NFSProtocolVersion(nil), (*opts.ProtocolVersions)...),
 		Status:           linodego.NFSFilesystemStatusActive,
 		SourceSnapshotID: cloneSanityInt(sourceSnapshotID),

@@ -77,7 +77,7 @@ func TestCreateVolumeSuccessCases(t *testing.T) {
 					CreateNFSFilesystem(gomock.Any(), 123, gomock.Eq(linodego.NFSFilesystemCreateOptions{
 						Label:            "pvc-abc",
 						Region:           "us-east",
-						MaxCapacityBytes: 1024,
+						MaxCapacityBytes: new(int64(1024)),
 						ProtocolVersions: new([]linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4}),
 						Tags:             new([]string{"tag-a", "tag-b"}),
 					})).
@@ -90,9 +90,11 @@ func TestCreateVolumeSuccessCases(t *testing.T) {
 					}, nil)
 				waitForFilesystem := env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 123, 456, linodego.NFSFilesystemStatusActive).Return(&linodego.NFSFilesystem{ID: 456, SpaceID: 123, Label: "pvc-abc", Region: "us-east", MaxCapacityBytes: 2048, Status: linodego.NFSFilesystemStatusActive, MountTargetFQDN: new("prod-7b.nfs.us-east.linode.com:/pvc-abc-1c8")}, nil)
 				spacePolicyCall := expectSpacePolicy(env, 123, "space-policy", linodego.NFSMTLSModeRequired)
-				getFilesystemPolicy := env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(&linodego.NFSFilesystemAccessPolicy{FilesystemID: 456, Enabled: false, SquashPolicy: linodego.NFSSquashPolicyNone}, nil)
-				updateFilesystemPolicy := env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(linodego.NFSFilesystemAccessPolicyUpdateOptions{Label: new(""), Enabled: new(true), LinodeIDs: new([]int{}), SquashPolicy: new(linodego.NFSSquashPolicyRootSquash)})).Return(&linodego.NFSFilesystemAccessPolicy{FilesystemID: 456}, nil)
-				waitForFilesystemPolicy := env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&linodego.NFSFilesystemAccessPolicy{FilesystemID: 456, Status: linodego.NFSAccessPolicyStatusActive}, nil)
+				getFilesystemPolicy := env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(&linodego.NFSFilesystemAccessPolicy{}, nil)
+				updateFilesystemPolicy := env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(linodego.NFSFilesystemAccessPolicyUpdateOptions{
+					Inherit: new(true), Enabled: new(true), LinodeIDs: new([]int{}), SquashPolicy: new(linodego.NFSSquashPolicyRootSquash),
+				})).Return(nil, nil)
+				waitForFilesystemPolicy := env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&linodego.NFSFilesystemAccessPolicy{Enabled: true, Inherit: true, SquashPolicy: linodego.NFSSquashPolicyRootSquash, Status: linodego.NFSAccessPolicyStatusActive}, nil)
 				gomock.InOrder(
 					spacePolicyCall,
 					createFilesystem,
@@ -135,7 +137,7 @@ func TestCreateVolumeSuccessCases(t *testing.T) {
 					CreateNFSFilesystem(gomock.Any(), 123, gomock.Eq(linodego.NFSFilesystemCreateOptions{
 						Label:            "sanity-test-volume",
 						Region:           "us-east",
-						MaxCapacityBytes: 1024,
+						MaxCapacityBytes: new(int64(1024)),
 						ProtocolVersions: new([]linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4}),
 					})).
 					Return(&linodego.NFSFilesystem{
@@ -269,21 +271,11 @@ func TestCreateVolumeSuccessCases(t *testing.T) {
 						MountTargetFQDN:  new("prod-7b.nfs.us-east.linode.com:/pvc-abc-315"),
 						Tags:             []string{"tag-a"},
 					}, nil),
-					env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 789).Return(&linodego.NFSFilesystemAccessPolicy{
-						FilesystemID: 789,
-						SquashPolicy: linodego.NFSSquashPolicyNone,
-					}, nil),
+					env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 789).Return(&linodego.NFSFilesystemAccessPolicy{SquashPolicy: linodego.NFSSquashPolicyNone}, nil),
 					env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 789, gomock.Eq(linodego.NFSFilesystemAccessPolicyUpdateOptions{
-						Label:        new(""),
-						Enabled:      new(true),
-						LinodeIDs:    new([]int{}),
-						SquashPolicy: new(linodego.NFSSquashPolicyRootSquash),
-					})).Return(&linodego.NFSFilesystemAccessPolicy{FilesystemID: 789}, nil),
-					env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 789, linodego.NFSAccessPolicyStatusActive).Return(&linodego.NFSFilesystemAccessPolicy{
-						FilesystemID: 789,
-						SquashPolicy: linodego.NFSSquashPolicyRootSquash,
-						Status:       linodego.NFSAccessPolicyStatusActive,
-					}, nil),
+						Inherit: new(true), Enabled: new(true), LinodeIDs: new([]int{}), SquashPolicy: new(linodego.NFSSquashPolicyRootSquash),
+					})).Return(nil, nil),
+					env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 789, linodego.NFSAccessPolicyStatusActive).Return(&linodego.NFSFilesystemAccessPolicy{Enabled: true, Inherit: true, SquashPolicy: linodego.NFSSquashPolicyRootSquash, Status: linodego.NFSAccessPolicyStatusActive}, nil),
 				)
 			},
 			assert: func(t *testing.T, response *csi.CreateVolumeResponse) {
@@ -316,7 +308,7 @@ func TestCreateVolumeSuccessCases(t *testing.T) {
 				expectSpacePolicy(env, 123, "space-policy", linodego.NFSMTLSModeDisabled)
 				env.client.EXPECT().ListNFSSpaces(gomock.Any(), gomock.Eq(spaceOptions)).Return([]linodego.NFSSpace{{ID: 123, Label: "prod-space"}}, nil)
 				env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Eq(filesystemOptions)).Return(nil, nil)
-				env.client.EXPECT().CreateNFSFilesystem(gomock.Any(), 123, gomock.Eq(linodego.NFSFilesystemCreateOptions{Label: "pvc-abc", Region: "us-east", ProtocolVersions: new([]linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4}), Tags: new([]string{"tag-a"})})).Return(&linodego.NFSFilesystem{ID: 456, SpaceID: 123, Label: "pvc-abc", Region: "us-east"}, nil)
+				env.client.EXPECT().CreateNFSFilesystem(gomock.Any(), 123, gomock.Eq(linodego.NFSFilesystemCreateOptions{Label: "pvc-abc", Region: "us-east", MaxCapacityBytes: new(int64(0)), ProtocolVersions: new([]linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4}), Tags: new([]string{"tag-a"})})).Return(&linodego.NFSFilesystem{ID: 456, SpaceID: 123, Label: "pvc-abc", Region: "us-east"}, nil)
 				env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 123, 456, linodego.NFSFilesystemStatusActive).Return(&linodego.NFSFilesystem{ID: 456, SpaceID: 123, Label: "pvc-abc", Region: "us-east", Status: linodego.NFSFilesystemStatusActive, MountTargetFQDN: new("prod-7b.nfs.us-east.linode.com:/pvc-abc-1c8")}, nil)
 			},
 			assert: func(t *testing.T, response *csi.CreateVolumeResponse) {
@@ -435,6 +427,7 @@ func TestCreateVolumeWithNonAdmittingSpacePolicy(t *testing.T) {
 		env.client.EXPECT().CreateNFSFilesystem(gomock.Any(), 123, gomock.Eq(linodego.NFSFilesystemCreateOptions{
 			Label:            "pvc-abc",
 			Region:           "us-east",
+			MaxCapacityBytes: new(int64(0)),
 			ProtocolVersions: new([]linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4}),
 		})).Return(filesystem, nil),
 		env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 123, 456, linodego.NFSFilesystemStatusActive).Return(filesystem, nil),
@@ -502,7 +495,7 @@ func TestCreateVolumeFailureCases(t *testing.T) {
 				env.client.EXPECT().CreateNFSFilesystem(gomock.Any(), 123, gomock.Eq(linodego.NFSFilesystemCreateOptions{
 					Label:            "pvc-abc",
 					Region:           "us-east",
-					MaxCapacityBytes: 1024,
+					MaxCapacityBytes: new(int64(1024)),
 					ProtocolVersions: new([]linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4}),
 				})).Return(nil, linodeAPIError(http.StatusServiceUnavailable))
 			},
@@ -977,10 +970,10 @@ func testLinodeACL(ids ...int) []linodego.NFSFilesystemAccessPolicyLinode {
 	return acl
 }
 
-func testFilesystemPolicyUpdate(label string, enabled bool, linodeIDs []int, squashPolicy linodego.NFSSquashPolicy) linodego.NFSFilesystemAccessPolicyUpdateOptions {
+func testFilesystemPolicyUpdate(enabled bool, inherit *bool, linodeIDs []int, squashPolicy linodego.NFSSquashPolicy) linodego.NFSFilesystemAccessPolicyUpdateOptions {
 	return linodego.NFSFilesystemAccessPolicyUpdateOptions{
-		Label:        new(label),
 		Enabled:      new(enabled),
+		Inherit:      inherit,
 		LinodeIDs:    new(linodeIDs),
 		SquashPolicy: new(squashPolicy),
 		Protocols:    new([]linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4}),
@@ -1069,7 +1062,7 @@ func TestControllerPublishVolume(t *testing.T) {
 					Protocols:    []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
 				}
 				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil)
-				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(testFilesystemPolicyUpdate("policy-a", true, []int{101, 202}, linodego.NFSSquashPolicyNone))).Return(policy, nil)
+				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(testFilesystemPolicyUpdate(true, new(false), []int{101, 202}, linodego.NFSSquashPolicyNone))).Return(policy, nil)
 				env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(policy, nil)
 			},
 		},
@@ -1101,12 +1094,12 @@ func TestControllerPublishVolume(t *testing.T) {
 					Protocols:    []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
 				}
 				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil)
-				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(testFilesystemPolicyUpdate("policy-a", true, []int{101, 202}, linodego.NFSSquashPolicyNone))).Return(policy, nil)
+				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(testFilesystemPolicyUpdate(true, new(false), []int{101, 202}, linodego.NFSSquashPolicyNone))).Return(policy, nil)
 				env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(policy, nil)
 			},
 		},
 		{
-			name: "preserves existing policy fields",
+			name: "disables inheritance even when the node is already listed",
 			request: &csi.ControllerPublishVolumeRequest{
 				VolumeId:         testVolumeID,
 				NodeId:           "202",
@@ -1117,13 +1110,18 @@ func TestControllerPublishVolume(t *testing.T) {
 					FilesystemID: 456,
 					Label:        "policy-a",
 					Enabled:      true,
-					LinodeACL:    testLinodeACL(101),
+					Inherit:      true,
+					LinodeACL:    testLinodeACL(101, 202),
 					SquashPolicy: linodego.NFSSquashPolicyRootSquash,
 					Protocols:    []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
 				}
-				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil)
-				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(testFilesystemPolicyUpdate("policy-a", true, []int{101, 202}, linodego.NFSSquashPolicyRootSquash))).Return(policy, nil)
-				env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(policy, nil)
+				active := *policy
+				active.Inherit = false
+				gomock.InOrder(
+					env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil),
+					env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(testFilesystemPolicyUpdate(true, new(false), []int{101, 202}, linodego.NFSSquashPolicyRootSquash))).Return(&active, nil),
+					env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&active, nil),
+				)
 			},
 		},
 		{
@@ -1384,8 +1382,31 @@ func TestControllerUnpublishVolume(t *testing.T) {
 					Protocols:    []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
 				}
 				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil)
-				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(testFilesystemPolicyUpdate("policy-a", true, []int{101, 303}, linodego.NFSSquashPolicyRootSquash))).Return(policy, nil)
+				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Eq(testFilesystemPolicyUpdate(true, nil, []int{101, 303}, linodego.NFSSquashPolicyRootSquash))).Return(policy, nil)
 				env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(policy, nil)
+			},
+		},
+		{
+			name:    "last detach from enabled policy inherits Space access",
+			request: &csi.ControllerUnpublishVolumeRequest{VolumeId: testVolumeID, NodeId: "202"},
+			setup: func(env controllerTestEnv) {
+				policy := &linodego.NFSFilesystemAccessPolicy{
+					FilesystemID: 456,
+					Enabled:      true,
+					LinodeACL:    testLinodeACL(202),
+					SquashPolicy: linodego.NFSSquashPolicyRootSquash,
+					Protocols:    []linodego.NFSProtocolVersion{linodego.NFSProtocolVersionV4},
+					Status:       linodego.NFSAccessPolicyStatusActive,
+				}
+				want := testFilesystemPolicyUpdate(true, new(true), []int{}, policy.SquashPolicy)
+				active := *policy
+				active.Inherit = true
+				active.LinodeACL = nil
+				gomock.InOrder(
+					env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(policy, nil),
+					env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, want).Return(nil, nil),
+					env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).Return(&active, nil),
+				)
 			},
 		},
 		{
