@@ -114,8 +114,10 @@ func NewLinodeClient(config *Config, opts ...Option) (*linodego.Client, error) {
 	}
 
 	httpClient := &http.Client{
-		Timeout:   config.Timeout,
-		Transport: &http.Transport{TLSClientConfig: tlsConfig},
+		Timeout: config.Timeout,
+		Transport: &http.Transport{
+			TLSClientConfig: tlsConfig,
+		},
 	}
 
 	newClient, err := linodego.NewClient(httpClient)
