@@ -1189,6 +1189,181 @@ func TestControllerPublishVolumeCanceledDuringPolicyUpdate(t *testing.T) {
 	}
 }
 
+// TestControllerCallsMapRPCContextErrors cancels the RPC context at each
+// backend call site and expects a gRPC Canceled status, not Internal.
+func TestControllerCallsMapRPCContextErrors(t *testing.T) {
+	interrupted := fmt.Errorf("backend interrupted: %w", context.Canceled)
+	filesystem := &linodego.NFSFilesystem{ID: 456, SpaceID: 123, Region: "us-east", MountTargetFQDN: new("prod-7b.nfs.us-east.linode.com:/pvc-abc-1c8")}
+	aclPolicy := &linodego.NFSFilesystemAccessPolicy{FilesystemID: 456, Enabled: true, LinodeACL: testLinodeACL(202)}
+	createVolume := func(ctx context.Context, s *ControllerServer) error {
+		_, err := s.CreateVolume(ctx, &csi.CreateVolumeRequest{
+			Name:               "pvc-abc",
+			CapacityRange:      &csi.CapacityRange{RequiredBytes: 1024},
+			Parameters:         map[string]string{storageClassParamSpaceID: "123"},
+			VolumeCapabilities: []*csi.VolumeCapability{mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER)},
+		})
+		return err
+	}
+	tests := []struct {
+		name  string
+		setup func(controllerTestEnv)
+		call  func(context.Context, *ControllerServer) error
+	}{
+		{
+			name:  "create region lookup",
+			setup: func(env controllerTestEnv) { env.kube.EXPECT().ListNodes(gomock.Any()).Return(nil, interrupted) },
+			call:  createVolume,
+		},
+		{
+			name: "create wait for new filesystem",
+			setup: func(env controllerTestEnv) {
+				expectRegion(env)
+				env.client.EXPECT().GetNFSSpace(gomock.Any(), 123).Return(&linodego.NFSSpace{ID: 123}, nil)
+				expectSpacePolicy(env, 123, "space-policy", linodego.NFSMTLSModeRequired)
+				env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Any()).Return(nil, nil)
+				env.client.EXPECT().CreateNFSFilesystem(gomock.Any(), 123, gomock.Any()).Return(filesystem, nil)
+				env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 123, 456, linodego.NFSFilesystemStatusActive).Return(nil, interrupted)
+			},
+			call: createVolume,
+		},
+		{
+			name: "create wait for existing filesystem",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().WaitForNFSFilesystemStatus(gomock.Any(), 123, 456, linodego.NFSFilesystemStatusActive).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, err := s.handleExistingFilesystem(ctx, filesystem, &createVolumeParameters{}, &linodego.NFSSpaceAccessPolicy{}, nil, nil)
+				return err
+			},
+		},
+		{
+			name: "resolve space by ID",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().GetNFSSpace(gomock.Any(), 123).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, err := s.resolveSpace(ctx, &createVolumeParameters{spaceID: 123})
+				return err
+			},
+		},
+		{
+			name: "resolve space by label",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().ListNFSSpaces(gomock.Any(), gomock.Any()).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, err := s.resolveSpace(ctx, &createVolumeParameters{spaceLabel: "space-a"})
+				return err
+			},
+		},
+		{
+			name: "find existing filesystem",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().ListNFSFilesystems(gomock.Any(), 123, gomock.Any()).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, _, err := s.findExistingFilesystem(ctx, 123, "pvc-abc", "us-east")
+				return err
+			},
+		},
+		{
+			name: "initial squash policy get",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				return s.setInitialSquashPolicy(ctx, 123, 456, linodego.NFSSquashPolicyRootSquash)
+			},
+		},
+		{
+			name: "initial squash policy update",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(&linodego.NFSFilesystemAccessPolicy{SquashPolicy: linodego.NFSSquashPolicyNone}, nil)
+				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Any()).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				return s.setInitialSquashPolicy(ctx, 123, 456, linodego.NFSSquashPolicyRootSquash)
+			},
+		},
+		{
+			name: "publish get policy",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, err := s.ControllerPublishVolume(ctx, &csi.ControllerPublishVolumeRequest{
+					VolumeId: testVolumeID, NodeId: "202", VolumeCapability: mountCapability(csi.VolumeCapability_AccessMode_MULTI_NODE_MULTI_WRITER),
+				})
+				return err
+			},
+		},
+		{
+			name: "unpublish get policy",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, err := s.ControllerUnpublishVolume(ctx, &csi.ControllerUnpublishVolumeRequest{VolumeId: testVolumeID, NodeId: "202"})
+				return err
+			},
+		},
+		{
+			name: "unpublish update policy",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(aclPolicy, nil)
+				env.client.EXPECT().UpdateNFSFilesystemAccessPolicy(gomock.Any(), 123, 456, gomock.Any()).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, err := s.ControllerUnpublishVolume(ctx, &csi.ControllerUnpublishVolumeRequest{VolumeId: testVolumeID, NodeId: "202"})
+				return err
+			},
+		},
+		{
+			name: "expand list quotas",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().ListNFSQuotas(gomock.Any(), 123, 456, nil).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, err := s.ControllerExpandVolume(ctx, &csi.ControllerExpandVolumeRequest{VolumeId: testVolumeID, CapacityRange: &csi.CapacityRange{RequiredBytes: 2048}})
+				return err
+			},
+		},
+		{
+			name: "get volume filesystem",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().GetNFSFilesystemInSpace(gomock.Any(), 123, 456).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, err := s.ControllerGetVolume(ctx, &csi.ControllerGetVolumeRequest{VolumeId: testVolumeID})
+				return err
+			},
+		},
+		{
+			name: "get volume policy",
+			setup: func(env controllerTestEnv) {
+				env.client.EXPECT().GetNFSFilesystemInSpace(gomock.Any(), 123, 456).Return(filesystem, nil)
+				env.client.EXPECT().GetNFSFilesystemAccessPolicy(gomock.Any(), 123, 456).Return(nil, interrupted)
+			},
+			call: func(ctx context.Context, s *ControllerServer) error {
+				_, err := s.ControllerGetVolume(ctx, &csi.ControllerGetVolumeRequest{VolumeId: testVolumeID})
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := newControllerTestEnv(t)
+			tt.setup(env)
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			if err := tt.call(ctx, env.server); status.Code(err) != codes.Canceled {
+				t.Fatalf("error = %v, want Canceled", err)
+			}
+		})
+	}
+}
+
 func TestControllerUnpublishVolume(t *testing.T) {
 	tests := []struct {
 		name     string
