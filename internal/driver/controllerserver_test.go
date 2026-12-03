@@ -2,7 +2,7 @@ package driver
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -1176,7 +1176,7 @@ func TestControllerPublishVolumeCanceledDuringPolicyUpdate(t *testing.T) {
 			if callCtx.Err() != context.Canceled {
 				t.Fatalf("update context error = %v, want context.Canceled", callCtx.Err())
 			}
-			return nil, errors.New("backend update interrupted")
+			return nil, fmt.Errorf("backend update interrupted: %w", callCtx.Err())
 		})
 
 	_, err := env.server.ControllerPublishVolume(ctx, &csi.ControllerPublishVolumeRequest{

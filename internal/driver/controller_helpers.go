@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -354,9 +355,8 @@ func linodeError(ctx context.Context, err error, message string) error {
 	if err == nil {
 		return nil
 	}
-	// The SDK or HTTP client can return an error that does not wrap the RPC context error.
-	if ctxErr := ctx.Err(); ctxErr != nil {
-		return status.Errorf(status.FromContextError(ctxErr).Code(), "%s: %v", message, ctxErr)
+	if ctxErr := rpcContextError(ctx, err); ctxErr != nil {
+		return status.Errorf(status.FromContextError(ctxErr).Code(), "%s: %v", message, err)
 	}
 
 	switch {
@@ -373,6 +373,15 @@ func linodeError(ctx context.Context, err error, message string) error {
 	default:
 		return status.Errorf(codes.Internal, "%s: %v", message, err)
 	}
+}
+
+// rpcContextError only classifies failures caused by the CSI request context.
+// The context can end after a backend error has already occurred.
+func rpcContextError(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		return ctxErr
+	}
+	return nil
 }
 
 func listOptionsForExactFields(fields map[string]string) (*linodego.ListOptions, error) {

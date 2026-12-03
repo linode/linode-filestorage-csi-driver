@@ -60,8 +60,8 @@ func (s *ControllerServer) CreateVolume(ctx context.Context, req *csi.CreateVolu
 	}
 	params.region, err = s.driver.metadata.Region(ctx)
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, status.FromContextError(ctxErr).Err()
+		if ctxErr := rpcContextError(ctx, err); ctxErr != nil {
+			return nil, status.Errorf(status.FromContextError(ctxErr).Code(), "resolve region: %v", err)
 		}
 		return nil, status.Errorf(codes.FailedPrecondition, "resolve region: %v", err)
 	}

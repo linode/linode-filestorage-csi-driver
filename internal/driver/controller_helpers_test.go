@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -386,7 +387,7 @@ func TestFilesystemPolicyWaitUsesRPCDeadline(t *testing.T) {
 		env.client.EXPECT().WaitForNFSFilesystemAccessPolicyStatus(gomock.Any(), 123, 456, linodego.NFSAccessPolicyStatusActive).
 			DoAndReturn(func(ctx context.Context, _, _ int, _ linodego.NFSAccessPolicyStatus) (*linodego.NFSFilesystemAccessPolicy, error) {
 				<-ctx.Done()
-				return nil, errors.New("backend poll interrupted")
+				return nil, fmt.Errorf("backend poll interrupted: %w", ctx.Err())
 			})
 
 		err := env.server.waitForFilesystemAccessPolicyActive(ctx, 123, 456)
@@ -553,6 +554,7 @@ func TestLinodeError(t *testing.T) {
 		{name: "service unavailable", err: linodeAPIError(http.StatusServiceUnavailable), wantCode: codes.Unavailable},
 		{name: "gateway timeout", err: linodeAPIError(http.StatusGatewayTimeout), wantCode: codes.Unavailable},
 		{name: "fallback", err: errors.New("boom"), wantCode: codes.Internal},
+		{name: "HTTP client timeout while RPC is active", err: fmt.Errorf("HTTP client timeout: %w", context.DeadlineExceeded), wantCode: codes.Internal},
 	}
 
 	for _, tt := range tests {
@@ -562,6 +564,16 @@ func TestLinodeError(t *testing.T) {
 				t.Fatalf("linodeError() code = %v, want %v", status.Code(err), tt.wantCode)
 			}
 		})
+	}
+}
+
+func TestLinodeErrorPreservesBackendFailureAfterRPCDeadline(t *testing.T) {
+	ctx, cancel := context.WithDeadline(t.Context(), time.Time{})
+	defer cancel()
+	backendErr := &linodego.Error{Code: http.StatusForbidden, Message: "backend denied the request"}
+	got := status.Convert(linodeError(ctx, backendErr, "get NFS filesystem access policy"))
+	if got.Code() != codes.PermissionDenied || !strings.Contains(got.Message(), backendErr.Message) {
+		t.Fatalf("linodeError() = %v, want PermissionDenied with the backend reason", got.Err())
 	}
 }
 
