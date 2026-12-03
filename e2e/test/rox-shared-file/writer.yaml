@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ($writer)
+  namespace: ($namespace)
+spec:
+  nodeName: ($writerNode)
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: writer
+      image: busybox:1.37.0
+      workingDir: /data
+      command: [tail, -f, /dev/null]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: rox-owner
