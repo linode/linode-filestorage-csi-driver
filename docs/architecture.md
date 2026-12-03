@@ -308,7 +308,7 @@ Which key each RPC locks:
 
 Note that the locks are per-process. The controller runs with `--leader-election` on its sidecars, so only one controller acts at a time; the node locks only ever need to cover one node's kubelet.
 
-Every long-running Linode operation is wrapped in `waitContext`, a 5 minute `context.WithTimeout`. A wait that outlives it returns `DeadlineExceeded` rather than hanging, and the sidecar retries.
+The driver passes the CSI RPC context to Linode API calls and readiness waits. The sidecar deadline applies to the whole RPC, not to each wait separately.
 
 ## 🚨 Error mapping
 
@@ -325,7 +325,7 @@ The gRPC codes the driver returns follow the [CSI specification](https://github.
 | 429, 502, 503, 504 | `Unavailable` | Retried |
 | anything else | `Internal` | Retried |
 
-`linodeWaitError` adds the two context cases on top, mapping `context.Canceled` to `Canceled` and `context.DeadlineExceeded` to `DeadlineExceeded` before deferring to `linodeError`.
+If the CSI request context causes a failed Linode request or readiness wait, the driver returns `Canceled` or `DeadlineExceeded`. A Linode API error keeps its mapped gRPC code and backend message even if the CSI request context ends before the driver handles the error.
 
 ## 🐳 Image build shape
 

@@ -31,6 +31,9 @@ var (
 	// errNoSnapshotName = status.Error(codes.InvalidArgument, "snapshot name is required")
 )
 
+// Operation messages passed to linodeError, which maps the cause to a gRPC code.
+const msgWaitFilesystemPolicyActive = "wait for NFS filesystem access policy active"
+
 // errInternal is a convenience function to return a gRPC error with an
 // INTERNAL status code.
 func errInternal(format string, args ...any) error {

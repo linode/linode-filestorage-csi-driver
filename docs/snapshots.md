@@ -200,7 +200,7 @@ The label is the identity key, so two snapshots of the same filesystem cannot sh
 
 ### Waiting
 
-After creating, the driver waits up to 5 minutes for the snapshot to reach `active` before responding. On timeout it returns `DeadlineExceeded` and `csi-snapshotter` retries, at which point the idempotency lookup finds the snapshot that is still settling and returns it with `ReadyToUse: false`. The snapshot controller then polls until it is ready.
+After creating, the driver waits for the snapshot to reach `active` within the `csi-snapshotter` RPC deadline. On timeout, the sidecar retries. The idempotency lookup finds the snapshot that is still settling and returns it with `ReadyToUse: false`. The snapshot controller then polls until it is ready.
 
 ### ListSnapshots
 

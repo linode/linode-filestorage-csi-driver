@@ -82,7 +82,7 @@ Behind the bound PVC, the controller has created an NFS filesystem in your Stora
 
 If the Space policy is disabled, not `active`, or does not admit the cluster VPC, the PVC still binds but pods using it stay `ContainerCreating` with a `mount.nfs4` error. Ask the Space owner to fix the policy; the kubelet retries the mount once it is corrected. See [Mount times out or is denied](./troubleshooting.md#mount-times-out-or-is-denied).
 
-Provisioning waits on the Linode API, so first-time creation is not instant. The driver allows up to 5 minutes per wait before returning `DeadlineExceeded` and letting `csi-provisioner` retry.
+Provisioning waits on the Linode API, so first-time creation is not instant. The `csi-provisioner` timeout covers the entire `CreateVolume` request, including any readiness waits. The Helm chart defaults `sidecars.provisioner.timeout` to `5m`.
 
 ## 3. Consume it from a pod
 
