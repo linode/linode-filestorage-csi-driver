@@ -2,6 +2,16 @@ apiVersion: v1
 entries:
   linode-nfs-csi-driver:
   - apiVersion: v2
+    appVersion: v0.0.10
+    created: "2026-12-03T21:17:58.117705414Z"
+    description: Helm chart for the Linode managed NFS CSI driver
+    digest: 13ab53899a2b19385ffd6e5db983ea639666ba0dd5560daebc1a4340a04dcc73
+    name: linode-nfs-csi-driver
+    type: application
+    urls:
+    - https://github.com/linode/linode-filestorage-csi-driver/releases/download/helm-0.0.10/linode-nfs-csi-driver-0.0.10.tgz
+    version: 0.0.10
+  - apiVersion: v2
     appVersion: v0.0.9
     created: "2026-11-13T21:12:10.281050354Z"
     description: Helm chart for the Linode managed NFS CSI driver
@@ -61,4 +71,4 @@ entries:
     urls:
     - https://github.com/linode/linode-filestorage-csi-driver/releases/download/helm-0.0.4/linode-nfs-csi-driver-0.0.4.tgz
     version: 0.0.4
-generated: "2026-11-13T21:12:10.281067184Z"
+generated: "2026-12-03T21:17:58.117728229Z"
