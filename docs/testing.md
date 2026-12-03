@@ -7,7 +7,7 @@
 3. [Mocks](#-mocks)
 4. [Writing a test](#-writing-a-test)
 5. [Manual verification against a real cluster](#-manual-verification-against-a-real-cluster)
-6. [Chainsaw multi-node RWX E2E](#-chainsaw-multi-node-rwx-e2e)
+6. [Chainsaw storage E2E](#-chainsaw-storage-e2e)
 7. [CSI sanity](#-csi-sanity)
 8. [What CI runs](#-what-ci-runs)
 
@@ -234,9 +234,9 @@ Things worth deliberately breaking while you are in here, because each one exerc
 | Restarting the node DaemonSet with a pod mounted | The pod keeps working; the mount lives in the host namespace |
 | Two pods on the same node sharing the PVC | Both start without serializing; publish locks the path, not the volume |
 
-## 🪚 Chainsaw multi-node RWX E2E
+## 🪚 Chainsaw storage E2E
 
-Run the local Chainsaw tests only against an authorized cluster with the driver already installed and a pre-created NFS Space. The multi-node RWX and expansion tests use an existing StorageClass (`E2E_STORAGE_CLASS`) and need at least three schedulable nodes. The squash-policy test derives temporary StorageClasses from that existing class. Chainsaw creates an ephemeral namespace for each scenario. The tests do not install the driver or modify the Space or existing StorageClass.
+Run this suite only on an authorized cluster with the driver installed. Use an existing StorageClass that points to an existing NFS Space. The read-write, read-only, and expansion tests need at least three schedulable nodes. The squash-policy test creates temporary StorageClasses from the existing class. Chainsaw creates and deletes a namespace for each test. It leaves the existing StorageClass and Space unchanged.
 
 To run the full suite, set `KUBECONFIG`, `E2E_STORAGE_CLASS`, and the scenario-specific API inputs documented below:
 
@@ -250,11 +250,31 @@ Validate the configuration and all Chainsaw test manifests without a cluster:
 mise run chainsaw-lint
 ```
 
+### Shared read-write files
+
 The test creates one RWX PVC and six labeled consumers, two pinned to each of three distinct nodes. Every initial consumer writes a per-pod payload and verifies the exact contents from all six. It then tests read/write after deleting one consumer and all consumers from one node, remounts replacements there, and stops and waits for all consumers before six new consumers mount the same PVC and verify persisted data. A test-level `catch` scrubs data on failure; a final named phase scrubs on success. Both paths reuse a running consumer or create a bounded cleanup Pod only when none is running. Cleanup failures propagate before Chainsaw deletes test resources; the PVC has no custom finalizer.
 
 Each phase verifies the same six original records plus that phase's new per-consumer writes. Earlier phase-specific records do not accumulate in the assertions.
 
 Each script emits an `OPERATION:` label to stderr so execution logs identify its action without altering JSON output used by assertions. Cleanup scripts emit labels on both success and failure paths.
+
+### Read-only Pod mounts across three nodes
+
+Run the focused scenario with the same `KUBECONFIG` and `E2E_STORAGE_CLASS` settings:
+
+```sh
+mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/rox-shared-file
+```
+
+Use `space` access policy mode (`attachRequired: false`). The StorageClass must use `Immediate` binding and the `Delete` reclaim policy. The three nodes need distinct `kubernetes.io/hostname` values and NFS access to the Space. The runner needs permission to manage test namespaces, Pods, and PVCs. It also needs `pods/exec` access. Let Chainsaw create the namespace. Do not use `--namespace` to select an existing namespace.
+
+1. A writer seeds files on one `ReadWriteMany` PVC.
+2. Three Pods on separate nodes mount the same PVC with `readOnly: true` on their container mounts. Each Pod reads the files and tries to create, modify, and delete files on separate paths. The permissions allow these operations, but the mount must reject them. The files must stay unchanged.
+3. A second writer creates, reads, and deletes a file on one reader's node. That reader repeats its checks while the second writer stays mounted.
+
+Chainsaw tries to delete the readers and the second writer. It then runs a cleanup command in the first writer, even if a Pod deletion fails. The command deletes the test files and checks that the filesystem is empty before PVC deletion. The backend cannot delete a nonempty filesystem.
+
+During a live run, record the filesystem ID from the PV. After PVC deletion, check that the backend no longer lists the filesystem. See [filesystem deletion recovery](./troubleshooting.md#filesystem-still-contains-data-or-directories).
 
 ### Online PVC expansion
 
