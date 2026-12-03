@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
-	"github.com/linode/linodego/v2"
 	"go.uber.org/mock/gomock"
 	"k8s.io/utils/mount"
 
@@ -35,7 +34,7 @@ func withStubMetadataFactories(t *testing.T) {
 	}
 }
 
-func defaultClientHelper(t *testing.T) *linodego.Client {
+func defaultClientHelper(t *testing.T) linodeclient.LinodeClient {
 	t.Helper()
 
 	config := &linodeclient.Config{
