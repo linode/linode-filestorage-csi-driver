@@ -236,7 +236,7 @@ Things worth deliberately breaking while you are in here, because each one exerc
 
 ## 🪚 Chainsaw storage E2E
 
-Run this suite only on an authorized cluster with the driver installed. Use an existing StorageClass that points to an existing NFS Space. The read-write, read-only, and expansion tests need at least three schedulable nodes. The squash-policy test creates temporary StorageClasses from the existing class. Chainsaw creates and deletes a namespace for each test. It leaves the existing StorageClass and Space unchanged.
+Run this suite only on an authorized cluster with the driver installed. Use an existing Linode NFS StorageClass that points to an existing NFS Space. The read-write, read-only, expansion, and NFS connection tests need at least three schedulable nodes. The squash-policy and NFS connection tests create temporary StorageClasses using the existing class. Chainsaw creates and deletes a namespace for each test. It leaves the existing StorageClass and Space unchanged.
 
 To run the full suite, set `KUBECONFIG`, `E2E_STORAGE_CLASS`, and the scenario-specific API inputs documented below:
 
@@ -295,6 +295,23 @@ mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/online-expansion
 ```
 
 The test uses a Chainsaw-owned ephemeral namespace and never changes the StorageClass or Space. A YAML-anchored cleanup operation removes all test files and verifies the filesystem root is empty. The same operation runs on success and from the test-level catch. If the bound claim has no ready cleanup mount, it reapplies the existing cleanup Pod manifest. Cleanup errors propagate; Chainsaw owns namespace and PVC teardown, with no custom finalizer.
+
+### NFS connection count and multipath
+
+`nfs-connections` copies the Space ID or label from `E2E_STORAGE_CLASS` into a temporary `Delete` StorageClass for each serial case. Each case provisions a separate RWX claim and requires three consumers on distinct workers to become Ready with the claim mounted. Both cases request NFSv4.1 over IPv6 with `nconnect=8`. The multipath case also requests `remoteports=dns,pconnect=2`. The test checks mount success only. It does not check effective options, connection counts, endpoint distribution, or cross-node I/O.
+
+Live prerequisites:
+
+- At least three schedulable Linux workers with NFSv4.1/TCP6 clients and a CSI node mount helper that supports the requested options.
+- A pre-created Space with a resolvable FQDN mount target that the workers can reach.
+- Permission to create temporary StorageClasses, PVCs, and consumer Deployments. The consumers write no data and require no host access.
+
+Run only the connection cases against an explicitly authorized target:
+
+```sh
+KUBECONFIG=/path/to/test.kubeconfig E2E_STORAGE_CLASS=<storage-class-name> \
+  mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/nfs-connections
+```
 
 ### Filesystem squash policies
 

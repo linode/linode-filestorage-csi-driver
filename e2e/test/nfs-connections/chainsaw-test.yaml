@@ -1,0 +1,81 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: nfs-connections
+spec:
+  description: Verify that three workers can mount an RWX claim with the requested nconnect or multipath options.
+  # NFS clients can reuse transports across exports on the same server.
+  concurrent: false
+  template: true
+  deletionPropagationPolicy: Foreground
+  bindings:
+    - name: storageClass
+      value: (join('-', [$namespace, 'nfs-connections']))
+    - name: nconnect
+      value: '8'
+  scenarios:
+    - name: nconnect
+      bindings:
+        - name: pconnect
+          value: ''
+    - name: multipath
+      bindings:
+        - name: pconnect
+          value: '2'
+  steps:
+    - name: provision-rwx-claim
+      description: Provision an isolated RWX claim with the requested mount options.
+      bindings:
+        - name: sourceClass
+          value: (x_k8s_get($client, 'storage.k8s.io/v1', 'StorageClass', '', env('E2E_STORAGE_CLASS')))
+        - name: spaceID
+          value: ($sourceClass.parameters."linodenfs.csi.linode.com/space-id" || '')
+        - name: spaceLabel
+          value: ($sourceClass.parameters."linodenfs.csi.linode.com/space-label" || '')
+      try:
+        - description: The existing StorageClass must use the Linode NFS driver and select one Space.
+          assert:
+            resource:
+              ($sourceClass):
+                provisioner: linodenfs.csi.linode.com
+              (($spaceID != '') != ($spaceLabel != '')): true
+        - create:
+            file: volume.yaml
+        - assert:
+            timeout: 10m
+            resource:
+              apiVersion: v1
+              kind: PersistentVolumeClaim
+              metadata:
+                name: nfs-connections
+                namespace: ($namespace)
+              status:
+                phase: Bound
+      catch:
+        - description: Report provisioning errors, including a missing or invalid Space or unavailable CSI provisioner.
+          describe:
+            apiVersion: v1
+            kind: PersistentVolumeClaim
+            name: nfs-connections
+            namespace: ($namespace)
+            timeout: 30s
+    - name: verify-mount-on-three-workers
+      try:
+        - create:
+            file: consumers.yaml
+        - description: All three consumers must start with the RWX claim mounted.
+          assert:
+            timeout: 6m
+            resource:
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: nfs-connections
+                namespace: ($namespace)
+              status:
+                readyReplicas: 3
+      catch:
+        - description: Report scheduling and mount failures, including rejected NFS options.
+          events:
+            namespace: ($namespace)
+            timeout: 30s
