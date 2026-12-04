@@ -279,7 +279,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", "nconnect=8"}).Return(nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", "nconnect=8", noShareCacheMountOption}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -293,7 +293,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"nconnect=8", "remoteports=dns", "pconnect=1"}).Return(nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"nconnect=8", "remoteports=dns", "pconnect=1", noShareCacheMountOption}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -307,7 +307,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("[2001:db8::1]:/fs-id", gomock.Any(), nfsFilesystemType, []string{"vers=4.1", "proto=tcp6"}).Return(nil),
+					m.EXPECT().Mount("[2001:db8::1]:/fs-id", gomock.Any(), nfsFilesystemType, []string{"vers=4.1", "proto=tcp6", noShareCacheMountOption}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -321,7 +321,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("[2001:db8::1]:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard,remoteports=2001:db8::1~2001:db8::2", "nconnect=8", "pconnect=1", "xprtsec=mtls"}).Return(nil),
+					m.EXPECT().Mount("[2001:db8::1]:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard,remoteports=2001:db8::1~2001:db8::2", "nconnect=8", "pconnect=1", noShareCacheMountOption, "xprtsec=mtls"}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -334,7 +334,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("[2001:db8::1]:/fs-id", gomock.Any(), nfsFilesystemType, []string{"remoteports=2001:db8::3~2001:db8::4", "nconnect=4"}).Return(nil),
+					m.EXPECT().Mount("[2001:db8::1]:/fs-id", gomock.Any(), nfsFilesystemType, []string{"remoteports=2001:db8::3~2001:db8::4", "nconnect=4", noShareCacheMountOption}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -347,7 +347,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("[2001:db8::1]:/fs-id", gomock.Any(), nfsFilesystemType, []string{"proto=tcp6", "remoteports=2001:db8::1~2001:db8::2"}).Return(nil),
+					m.EXPECT().Mount("[2001:db8::1]:/fs-id", gomock.Any(), nfsFilesystemType, []string{"proto=tcp6", "remoteports=2001:db8::1~2001:db8::2", noShareCacheMountOption}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -383,7 +383,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"vers=4.1", "proto=tcp6"}).Return(nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"vers=4.1", "proto=tcp6", noShareCacheMountOption}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -403,7 +403,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard,nfsvers=4.2", "proto=rdma", "nconnect=8", "timeo=600", "xprtsec=tls"}).Return(nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard,nfsvers=4.2", "proto=rdma", "nconnect=8", "timeo=600", "xprtsec=tls", noShareCacheMountOption}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -420,7 +420,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", "vers=3"}).Return(nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", "vers=3", noShareCacheMountOption}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -439,8 +439,8 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", "xprtsec=mtls"}).Return(errors.New("mtls unavailable")),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard"}).Return(nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", noShareCacheMountOption, "xprtsec=mtls"}).Return(errors.New("mtls unavailable")),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", noShareCacheMountOption}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -459,7 +459,7 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", "xprtsec=mtls"}).Return(nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", noShareCacheMountOption, "xprtsec=mtls"}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -478,8 +478,8 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", "xprtsec=mtls"}).Return(errors.New("mtls unavailable")),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard"}).Return(errors.New("plain mount failed")),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", noShareCacheMountOption, "xprtsec=mtls"}).Return(errors.New("mtls unavailable")),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", noShareCacheMountOption}).Return(errors.New("plain mount failed")),
 				)
 			},
 			wantCode: codes.Internal,
@@ -498,7 +498,43 @@ func TestNodeStageVolume(t *testing.T) {
 			expectMounterCalls: func(m *mocks.MockMounter) {
 				gomock.InOrder(
 					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
-					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", "xprtsec=mtls"}).Return(nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard", noShareCacheMountOption, "xprtsec=mtls"}).Return(nil),
+				)
+			},
+			wantCode: codes.OK,
+		},
+		{
+			name: "respects explicit sharecache with required mtls",
+			req: newRequest(
+				t.TempDir(),
+				map[string]string{
+					volumeContextMountTarget:   "nfs.server.linode.com:/fs-id",
+					volumeContextSpaceMTLSMode: string(linodego.NFSMTLSModeRequired),
+				},
+				nil,
+				"hard,"+shareCacheMountOption,
+			),
+			expectMounterCalls: func(m *mocks.MockMounter) {
+				gomock.InOrder(
+					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{"hard," + shareCacheMountOption, "xprtsec=mtls"}).Return(nil),
+				)
+			},
+			wantCode: codes.OK,
+		},
+		{
+			name: "does not duplicate explicit nosharecache",
+			req: newRequest(
+				t.TempDir(),
+				map[string]string{volumeContextMountTarget: "nfs.server.linode.com:/fs-id"},
+				nil,
+				noShareCacheMountOption,
+				"nconnect=8",
+			),
+			expectMounterCalls: func(m *mocks.MockMounter) {
+				gomock.InOrder(
+					m.EXPECT().IsLikelyNotMountPoint(gomock.Any()).Return(true, nil),
+					m.EXPECT().Mount("nfs.server.linode.com:/fs-id", gomock.Any(), nfsFilesystemType, []string{noShareCacheMountOption, "nconnect=8"}).Return(nil),
 				)
 			},
 			wantCode: codes.OK,
@@ -593,6 +629,36 @@ func TestNodeStageVolume(t *testing.T) {
 				t.Fatalf("NodeStageVolume() response = %v, want nil", resp)
 			}
 		})
+	}
+}
+
+// Two PVs that point at the same export, or two volumes from one Space, must
+// each get their own staging mount with nosharecache. Without it the kernel
+// shares one NFS superblock between the mounts, and kubelet's
+// GetDeviceMountRefs check then blocks NodeUnstageVolume for both of them.
+func TestNodeStageVolumeSameExportTwice(t *testing.T) {
+	ns, mounter := defaultNodeServer(t)
+	paths := []string{t.TempDir(), t.TempDir()}
+	volumeIDs := []string{"nfss-123abc/fs-1", "nfss-123abc/fs-2"}
+
+	for i, path := range paths {
+		gomock.InOrder(
+			mounter.EXPECT().IsLikelyNotMountPoint(path).Return(true, nil),
+			mounter.EXPECT().Mount("nfs.server.linode.com:/fs-id", path, nfsFilesystemType, []string{"hard", "nconnect=8", noShareCacheMountOption}).Return(nil),
+		)
+		_, err := ns.NodeStageVolume(context.Background(), &csi.NodeStageVolumeRequest{
+			VolumeId:          volumeIDs[i],
+			StagingTargetPath: path,
+			VolumeContext:     map[string]string{volumeContextMountTarget: "nfs.server.linode.com:/fs-id"},
+			VolumeCapability: &csi.VolumeCapability{
+				AccessType: &csi.VolumeCapability_Mount{
+					Mount: &csi.VolumeCapability_MountVolume{FsType: nfsFilesystemType, MountFlags: []string{"hard", "nconnect=8"}},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("NodeStageVolume(%s) error = %v", volumeIDs[i], err)
+		}
 	}
 }
 

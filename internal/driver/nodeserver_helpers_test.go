@@ -266,3 +266,25 @@ func TestNodeServer_nodePublishVolume(t *testing.T) {
 		})
 	}
 }
+
+func TestWithNoShareCache(t *testing.T) {
+	tests := []struct {
+		name    string
+		options []string
+		want    []string
+	}{
+		{name: "nil options", options: nil, want: []string{noShareCacheMountOption}},
+		{name: "appends after caller options", options: []string{"hard", "nconnect=8"}, want: []string{"hard", "nconnect=8", noShareCacheMountOption}},
+		{name: "keeps explicit nosharecache", options: []string{noShareCacheMountOption, "hard"}, want: []string{noShareCacheMountOption, "hard"}},
+		{name: "keeps explicit sharecache", options: []string{"hard", shareCacheMountOption}, want: []string{"hard", shareCacheMountOption}},
+		{name: "finds option in comma-joined flag", options: []string{"hard, " + noShareCacheMountOption + ",nconnect=8"}, want: []string{"hard, " + noShareCacheMountOption + ",nconnect=8"}},
+		{name: "does not match substrings", options: []string{"nosharecacheX=1"}, want: []string{"nosharecacheX=1", noShareCacheMountOption}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := withNoShareCache(tt.options); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("withNoShareCache(%v) = %v, want %v", tt.options, got, tt.want)
+			}
+		})
+	}
+}

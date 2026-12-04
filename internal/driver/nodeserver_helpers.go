@@ -91,6 +91,7 @@ func (s *NodeServer) nodeStageVolume(req *csi.NodeStageVolumeRequest, source str
 			}
 		}
 	}
+	options = withNoShareCache(options)
 	switch mtlsMode {
 	case mtlsModeRequired:
 		options = append(options, mtlsMountOption)
@@ -110,6 +111,24 @@ func (s *NodeServer) nodeStageVolume(req *csi.NodeStageVolumeRequest, source str
 
 	klog.V(4).InfoS("Successfully staged", "volumeID", volumeID)
 	return &csi.NodeStageVolumeResponse{}, nil
+}
+
+// withNoShareCache appends the nosharecache mount option unless the caller
+// already chose nosharecache or sharecache. Without it, staging mounts of the
+// same Space can share one NFS superblock and device number when they use the
+// same server address and fsid. Kubelet's GetDeviceMountRefs can then report
+// the other volumes' staging mounts as references, and it never calls
+// NodeUnstageVolume.
+func withNoShareCache(options []string) []string {
+	for _, option := range options {
+		for part := range strings.SplitSeq(option, ",") {
+			part = strings.TrimSpace(part)
+			if part == noShareCacheMountOption || part == shareCacheMountOption {
+				return options
+			}
+		}
+	}
+	return append(options, noShareCacheMountOption)
 }
 
 func nodeMountTargets(values map[string]string) (source string, ips []string) {
