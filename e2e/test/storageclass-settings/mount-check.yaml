@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mount-check
+spec:
+  restartPolicy: Never
+  activeDeadlineSeconds: 180
+  containers:
+    - name: probe
+      image: busybox:1.37.0
+      command: [sh, -eu, -c]
+      args:
+        - |
+          # mountinfo reports VFS options before the separator and NFS options after it.
+          if ! awk '
+          function has(options, option) { return index("," options ",", "," option ",") != 0 }
+          $5 == "/data" {
+            split($0, mount, " - ")
+            split(mount[2], fs, " ")
+            if (fs[1] == "nfs4" && has($6, "noatime") && has(fs[3], "vers=4.1") &&
+                has(fs[3], "proto=tcp6") && has(fs[3], "timeo=123"))
+              matched = 1
+          } END { exit !matched }' /proc/self/mountinfo; then
+            echo 'expected an NFSv4 mount at /data with vers=4.1, proto=tcp6, noatime, and timeo=123' >&2
+            exit 1
+          fi
+
+          file=/data/.chainsaw-storageclass-settings
+          trap 'rc=$?; rm -f "$file" && [ ! -e "$file" ] || rc=1; exit "$rc"' EXIT
+          trap 'exit 1' HUP INT TERM
+          payload='storageclass settings read/write probe'
+          printf '%s\n' "$payload" > "$file"
+          actual=$(cat "$file")
+          if [ "$actual" != "$payload" ]; then
+            echo 'read-back payload did not match the written payload' >&2
+            exit 1
+          fi
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: storageclass-settings
