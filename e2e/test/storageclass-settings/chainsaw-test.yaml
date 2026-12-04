@@ -1,0 +1,137 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: storageclass-settings
+spec:
+  description: Provision in the same existing Space by numeric ID and by exact label, then verify backend tags, effective NFS mount options, and read/write.
+  template: true
+  scenarios:
+    - name: by-id
+      bindings:
+        - name: spaceParameter
+          value: linodenfs.csi.linode.com/space-id
+    - name: by-label
+      bindings:
+        - name: spaceParameter
+          value: linodenfs.csi.linode.com/space-label
+  bindings:
+    - name: storageClass
+      value: (join('-', ['chainsaw-settings', $namespace]))
+    - name: sourceStorageClass
+      value: (env('E2E_STORAGE_CLASS'))
+    - name: tags
+      value: [chainsaw, storageclass-settings]
+  steps:
+    - name: verify-storageclass-settings
+      description: Check the backend filesystem referenced by the bound claim and run one self-cleaning mount probe per selector.
+      bindings:
+        - name: sourceClass
+          value: (x_k8s_get($client, 'storage.k8s.io/v1', 'StorageClass', '', $sourceStorageClass))
+        - name: sourceSpaceID
+          value: (trim_space($sourceClass.parameters."linodenfs.csi.linode.com/space-id" || ''))
+        - name: sourceSpaceLabel
+          value: (trim_space($sourceClass.parameters."linodenfs.csi.linode.com/space-label" || ''))
+      try:
+        - description: Read the Space selected by the existing StorageClass.
+          command:
+            timeout: 30s
+            entrypoint: bash
+            args: [linode-get.sh, space]
+            env:
+              - name: SPACE_ID
+                value: ($sourceSpaceID)
+              - name: SPACE_LABEL
+                value: ($sourceSpaceLabel)
+              - name: SPACE_FILTER
+                value: (to_string({label:$sourceSpaceLabel}))
+            check:
+              ($error): ~
+              (regex_match('^[1-9][0-9]*$', to_string(json_parse($stdout).id))): true
+              (length(json_parse($stdout).label || '') > `0`): true
+              ($sourceSpaceID == '' || to_string(json_parse($stdout).id) == $sourceSpaceID): true
+              ($sourceSpaceLabel == '' || json_parse($stdout).label == $sourceSpaceLabel): true
+            outputs:
+              - name: spaceLookup
+                value: (json_parse($stdout))
+        - description: Create a unique StorageClass with exactly one Space selector.
+          create:
+            resource:
+              apiVersion: storage.k8s.io/v1
+              kind: StorageClass
+              metadata:
+                name: ($storageClass)
+              provisioner: linodenfs.csi.linode.com
+              parameters: >-
+                (object_from_lists([$spaceParameter, 'linodenfs.csi.linode.com/tags'],
+                [($spaceParameter == 'linodenfs.csi.linode.com/space-id' && to_string($spaceLookup.id))
+                || $spaceLookup.label, join(',', $tags)]))
+              reclaimPolicy: Delete
+              volumeBindingMode: Immediate
+              mountOptions: [vers=4.1, proto=tcp6, noatime, timeo=123]
+        - description: Request a new filesystem in the selected Space.
+          create:
+            resource:
+              apiVersion: v1
+              kind: PersistentVolumeClaim
+              metadata:
+                name: storageclass-settings
+              spec:
+                accessModes: [ReadWriteMany]
+                storageClassName: ($storageClass)
+                resources:
+                  requests:
+                    storage: 10Gi
+        - description: Wait for the claim to bind before reading its PV.
+          assert:
+            resource:
+              apiVersion: v1
+              kind: PersistentVolumeClaim
+              metadata:
+                name: storageclass-settings
+              status:
+                phase: Bound
+        - description: Verify the PV's filesystem belongs to the intended Space and contains both requested tags.
+          command:
+            timeout: 30s
+            entrypoint: bash
+            args: [linode-get.sh, filesystem]
+            bindings:
+              - name: claim
+                value: (x_k8s_get($client, 'v1', 'PersistentVolumeClaim', $namespace, 'storageclass-settings'))
+              - name: pv
+                value: (x_k8s_get($client, 'v1', 'PersistentVolume', '', $claim.spec.volumeName))
+            env:
+              - name: VOLUME_HANDLE
+                value: ($pv.spec.csi.volumeHandle)
+            check:
+              ($error): ~
+              ($pv.spec.csi.driver): linodenfs.csi.linode.com
+              (json_parse($stdout).space_id): ($spaceLookup.id)
+              (join('/', [to_string(json_parse($stdout).space_id), to_string(json_parse($stdout).id)])): ($pv.spec.csi.volumeHandle)
+              (length($tags[?!contains(json_parse($stdout).tags, @)])): 0
+        - description: Mount the PVC and verify effective options and file I/O in the container.
+          create:
+            file: mount-check.yaml
+        - description: Require the probe to read back its payload and remove it before PVC teardown.
+          assert:
+            timeout: 4m
+            resource:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: mount-check
+              status:
+                phase: Succeeded
+      catch:
+        - describe:
+            apiVersion: v1
+            kind: PersistentVolumeClaim
+            name: storageclass-settings
+        - describe:
+            apiVersion: v1
+            kind: Pod
+            name: mount-check
+        - podLogs:
+            name: mount-check
+            container: probe
+            tail: 20

@@ -325,6 +325,18 @@ Run the three cases:
 mise exec -- chainsaw test --config .chainsaw.yaml e2e/test/filesystem-squash
 ```
 
+### StorageClass settings
+
+This test selects the same existing Space by numeric ID and by exact label. Each case checks backend tags, effective NFS mount options, and file I/O.
+
+The test uses the Space from `E2E_STORAGE_CLASS`. Set `LINODE_URL` to the full HTTPS API base. Use a `LINODE_TOKEN` that can read the Space and its filesystems. If the class uses a Space label, the token also needs permission to list Spaces. Set `LINODE_CA` if the API uses a private CA.
+
+```sh
+mise exec -- chainsaw test --config .chainsaw.yaml --test-dir e2e/test/storageclass-settings
+```
+
+The probe removes its file on exit unless a forced kill or node loss prevents cleanup. The test uses `Delete` for its own StorageClasses and leaves shared resources unchanged.
+
 ## 🧷 CSI sanity
 
 [csi-sanity](https://github.com/kubernetes-csi/csi-test) runs against the real driver in `tests/sanity`, with no cluster and no Linode account:
