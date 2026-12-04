@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"os"
 	"reflect"
 	"testing"
 
@@ -630,6 +631,24 @@ func TestNodePublishVolume(t *testing.T) {
 				m.EXPECT().IsLikelyNotMountPoint("/tmp/target").Return(false, nil)
 			},
 			expectedError: nil,
+		},
+		{
+			name: "Bind mount failure leaves staging mount in place",
+			req: &csi.NodePublishVolumeRequest{
+				VolumeId:          "vol-123",
+				TargetPath:        "/tmp/target",
+				StagingTargetPath: os.TempDir(),
+				VolumeCapability: &csi.VolumeCapability{
+					AccessType: &csi.VolumeCapability_Mount{
+						Mount: &csi.VolumeCapability_MountVolume{FsType: nfsFilesystemType},
+					},
+				},
+			},
+			expectMounterCalls: func(m *mocks.MockMounter) {
+				m.EXPECT().IsLikelyNotMountPoint("/tmp/target").Return(true, nil)
+				m.EXPECT().Mount(os.TempDir(), "/tmp/target", nfsFilesystemType, []string{bindMountOption}).Return(errors.New("bind failed"))
+			},
+			expectedError: errInternal("NodePublishVolume could not mount %s at /tmp/target: bind failed", os.TempDir()),
 		},
 		{
 			name: "No volume ID",
