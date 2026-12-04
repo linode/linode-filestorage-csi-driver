@@ -278,6 +278,8 @@ sequenceDiagram
 
 The controller carries both the FQDN mount source (`mount-target`, empty when absent) and IP mount sources (`mount-target-ips`) in the volume context. The node prefers the FQDN; otherwise, it uses the first usable IPv6 source. IPv4 and IPv4-mapped IPv6 sources are not supported. A request without either usable target form fails with `InvalidArgument`. The filesystem type is always `nfs4`.
 
+The stage mount adds `nosharecache` unless the mount flags already set `nosharecache` or `sharecache`. All filesystems in a Space share one NFS server, so without it every staging mount from that Space would share one superblock. Kubelet's `GetDeviceMountRefs` would then count the other volumes' staging mounts as references and never call `NodeUnstageVolume`. See [Separate staging mounts per volume](./usage.md#separate-staging-mounts-per-volume).
+
 ### NodePublishVolume
 
 Bind-mounts the staged path into the pod's target path with `-o bind`, plus the capability's mount flags, plus `ro` when the request is read-only or its CSI access mode is `SINGLE_NODE_READER_ONLY` or `MULTI_NODE_READER_ONLY` (`ReadOnlyMany`). On mount failure it cleans up and returns `Internal`.

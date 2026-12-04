@@ -9,11 +9,12 @@ Start by finding out which half of the driver is unhappy. Provisioning problems 
 3. [A PVC stays Pending](#-a-pvc-stays-pending)
 4. [A pod stays ContainerCreating](#-a-pod-stays-containercreating)
 5. [The node plugin never registers](#-the-node-plugin-never-registers)
-6. [A PVC or PV will not delete](#-a-pvc-or-pv-will-not-delete)
-7. [Permission denied inside the pod](#-permission-denied-inside-the-pod)
-8. [Unsupported requests](#-unsupported-requests)
-9. [Error message index](#-error-message-index)
-10. [Collecting a bug report](#-collecting-a-bug-report)
+6. [Staging mounts stay after pods end](#-staging-mounts-stay-after-pods-end)
+7. [A PVC or PV will not delete](#-a-pvc-or-pv-will-not-delete)
+8. [Permission denied inside the pod](#-permission-denied-inside-the-pod)
+9. [Unsupported requests](#-unsupported-requests)
+10. [Error message index](#-error-message-index)
+11. [Collecting a bug report](#-collecting-a-bug-report)
 
 ## 🔎 Where to look first
 
@@ -348,6 +349,29 @@ image:
 
 Setting only one of the two produces a plugin that registers but cannot publish, which is the most confusing possible failure mode.
 
+## 🔁 Staging mounts stay after pods end
+
+The kubelet log repeats this message every two minutes:
+
+```text
+GetDeviceMountRefs check failed for volume ... the device mount path ... is still mounted by other references
+```
+
+The node has several staging mounts from one Space that share a kernel NFS superblock. Kubelet treats each one as a reference to the others, so it never calls `NodeUnstageVolume`. The driver now stages each volume with `nosharecache` to prevent this; see [Separate staging mounts per volume](./usage.md#separate-staging-mounts-per-volume). The problem can still happen in two cases:
+
+- The `StorageClass` or PV sets `sharecache`. Remove it.
+- The mounts were staged by a driver version that did not add `nosharecache`. New mounts are separate, but the old mounts keep sharing a superblock.
+
+To clean up the old mounts, run these steps on the affected node. First drain the node or stop the pods that use those volumes.
+
+```sh
+# Staging mounts and their options; old ones lack nosharecache
+findmnt -t nfs4 -o TARGET,SOURCE,OPTIONS | grep globalmount
+umount /var/lib/kubelet/plugins/kubernetes.io/csi/linodenfs.csi.linode.com/<hash>/globalmount
+```
+
+If the filesystem was already deleted, a `hard` mount can hang on unmount. Use `umount -f -l <path>` instead. Kubelet notices the unmounted staging path on its next retry and finishes the cleanup.
+
 ## 🧹 A PVC or PV will not delete
 
 Order matters: delete the workload, then the PVC, then the driver. Out of order, you get stuck finalizers.
@@ -441,6 +465,7 @@ You used a `dataSource` of `kind: PersistentVolumeClaim`. Direct PVC cloning is 
 | `unsupported volume content source` | PVC-to-PVC clone attempted | [Unsupported volume content source](#unsupported-volume-content-source) |
 | `mount.nfs4: Connection timed out` or `access denied by server` | Space access policy disabled, not `active`, or missing the cluster VPC; or network/DNS | [Mount times out or is denied](#mount-times-out-or-is-denied) |
 | `mount-target or usable mount-target-ips is required` | PV attributes contain neither target form | [Missing mount target in the volume context](#missing-mount-target-in-the-volume-context) |
+| `GetDeviceMountRefs check failed` | Staging mounts from one Space share a superblock and block unstage | [Staging mounts stay after pods end](#-staging-mounts-stay-after-pods-end) |
 | `metadata service is not configured` | The node plugin cannot resolve itself | [The node plugin never registers](#-the-node-plugin-never-registers) |
 | `Filesystem still contains data or directories` | Backend rejects deletion of a non-empty filesystem with HTTP `409` | [Non-empty filesystem deletion](#filesystem-still-contains-data-or-directories) |
 | `An operation with the given volume key` | Lock contention; retried automatically | [Benign lock contention](#benign-lock-contention) |

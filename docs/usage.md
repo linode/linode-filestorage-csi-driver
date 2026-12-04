@@ -159,7 +159,7 @@ kubectl exec deploy/nfs-writers -- tail -n 10 /data/shared.log
 
 Every replica writes to the same filesystem. In the default `space` mode there is no per-node ACL and no `VolumeAttachment`; the Space access policy that the Space owner configured admits the cluster VPC, which covers every node. In `node` mode, each node the replicas land on also gets its Linode added to the filesystem's ACL on first attach.
 
-Pods sharing a volume on one node do not serialize behind each other: `NodePublishVolume` locks the pod target path, not the volume ID, so concurrent pod starts proceed in parallel. The one-per-node NFS mount is shared and staged only once.
+Pods sharing a volume on one node do not serialize behind each other: `NodePublishVolume` locks the pod target path, not the volume ID, so concurrent pod starts proceed in parallel. Each volume is staged only once per node, and every pod on that node bind-mounts the same staging mount. The node unmounts the staging mount when the last pod on that node that uses the volume ends.
 
 ## 🔓 Access modes
 
@@ -204,6 +204,20 @@ Notes:
 
 - The filesystem type is always `nfs4`. There is no `fsType` parameter, and setting `csi.storage.k8s.io/fstype` has no effect.
 - `NodeStageVolume` passes these flags to the NFS mount. `NodePublishVolume` passes them again alongside `bind`, and adds `ro` for an explicit read-only request or a reader-only CSI access mode.
+- `NodeStageVolume` also adds `nosharecache`, unless you set `nosharecache` or `sharecache` yourself. See [Separate staging mounts per volume](#separate-staging-mounts-per-volume).
+
+### Separate staging mounts per volume
+
+Every filesystem in a Space is served by the same NFS server. Without `nosharecache`, the Linux kernel would give all staging mounts from one Space a single shared superblock and device number. Kubelet would then count each volume's staging mount as a reference to the others. It logs `GetDeviceMountRefs check failed` and never calls `NodeUnstageVolume`, so the staging mounts stay on the node after their pods end.
+
+With `nosharecache`, each staging mount has its own superblock:
+
+- When the last pod on a node that uses a volume ends, kubelet unstages it, even if other volumes from the same Space are still mounted on that node.
+- A volume that another pod on the node still uses stays mounted.
+- `nconnect`, `remoteports`, and `ro` behave as before. The transport connections belong to the NFS server, not to the mount, so connection settings still apply per server.
+- Two PVs that point at the same export, such as two static PVs with the same `mount-target`, are staged as two separate mounts on the node. Each one has its own page and attribute cache. Writes through one are visible through the other with normal NFS close-to-open consistency, the same as with two separate clients. Each PV unstages on its own.
+
+Setting `sharecache` in `mountOptions` restores the kernel's shared superblock, and kubelet then stops unstaging volumes from that Space on that node. Avoid it unless you clean up staging mounts yourself.
 
 For NFS connection count and multipath options, see [Connection count and endpoint spreading](#-connection-count-and-endpoint-spreading) at the end of this page.
 

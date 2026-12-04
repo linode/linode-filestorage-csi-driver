@@ -32,6 +32,9 @@ const (
 	// "nfs" selects mount.nfs; the "nfs4" filesystem type is deprecated.
 	nfsFilesystemType = "nfs"
 	mtlsMountOption   = "xprtsec=mtls"
+	// nosharecache gives each staging mount its own NFS superblock. See withNoShareCache.
+	noShareCacheMountOption = "nosharecache"
+	shareCacheMountOption   = "sharecache"
 )
 
 func NewNodeServer(ctx context.Context, driver *LinodeDriver, mounter *mountmanager.SafeFormatAndMount, volumeLocks *util.VolumeLocks) (*NodeServer, error) {
