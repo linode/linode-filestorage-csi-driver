@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nfs-connections
+  namespace: ($namespace)
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      e2e.linode.com/consumer: nfs-connections
+  template:
+    metadata:
+      labels:
+        e2e.linode.com/consumer: nfs-connections
+    spec:
+      automountServiceAccountToken: false
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  e2e.linode.com/consumer: nfs-connections
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: consumer
+          image: busybox:1.37.0
+          # Kubernetes starts the container only after it mounts the claim.
+          command: [sleep, 'infinity']
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: nfs-connections
