@@ -357,7 +357,7 @@ The kubelet log repeats this message every two minutes:
 GetDeviceMountRefs check failed for volume ... the device mount path ... is still mounted by other references
 ```
 
-The node has several staging mounts from one Space that share a kernel NFS superblock. Kubelet treats each one as a reference to the others, so it never calls `NodeUnstageVolume`. The driver now stages each volume with `nosharecache` to prevent this; see [Separate staging mounts per volume](./usage.md#separate-staging-mounts-per-volume). The problem can still happen in two cases:
+The node has several staging mounts from one Space that can share a kernel NFS superblock when they use the same server address and fsid. Kubelet can treat each one as a reference to the others, so it never calls `NodeUnstageVolume`. The driver now stages each volume with `nosharecache` to prevent this; see [Separate staging mounts per volume](./usage.md#separate-staging-mounts-per-volume). The problem can still happen in two cases:
 
 - The `StorageClass` or PV sets `sharecache`. Remove it.
 - The mounts were staged by a driver version that did not add `nosharecache`. New mounts are separate, but the old mounts keep sharing a superblock.

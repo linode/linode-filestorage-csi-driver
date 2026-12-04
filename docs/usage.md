@@ -208,14 +208,14 @@ Notes:
 
 ### Separate staging mounts per volume
 
-Every filesystem in a Space is served by the same NFS server. Without `nosharecache`, the Linux kernel would give all staging mounts from one Space a single shared superblock and device number. Kubelet would then count each volume's staging mount as a reference to the others. It logs `GetDeviceMountRefs check failed` and never calls `NodeUnstageVolume`, so the staging mounts stay on the node after their pods end.
+Every filesystem in a Space is served by the same NFS server. Without `nosharecache`, staging mounts from one Space can share a superblock and device number when they use the same server address and fsid. Kubelet can then count each volume's staging mount as a reference to the others. It logs `GetDeviceMountRefs check failed` and never calls `NodeUnstageVolume`, so the staging mounts stay on the node after their pods end.
 
 With `nosharecache`, each staging mount has its own superblock:
 
 - When the last pod on a node that uses a volume ends, kubelet unstages it, even if other volumes from the same Space are still mounted on that node.
 - A volume that another pod on the node still uses stays mounted.
 - `nconnect`, `remoteports`, and `ro` behave as before. The transport connections belong to the NFS server, not to the mount, so connection settings still apply per server.
-- Two PVs that point at the same export, such as two static PVs with the same `mount-target`, are staged as two separate mounts on the node. Each one has its own page and attribute cache. Writes through one are visible through the other with normal NFS close-to-open consistency, the same as with two separate clients. Each PV unstages on its own.
+- Two PVs that point at the same export, such as two static PVs with the same `mount-target`, are staged as two separate mounts on the node. Each one has its own page and attribute cache, but both mounts share one NFS client and client ID. Writes through one are visible through the other with normal NFS close-to-open consistency. Each PV unstages on its own.
 
 Setting `sharecache` in `mountOptions` restores the kernel's shared superblock, and kubelet then stops unstaging volumes from that Space on that node. Avoid it unless you clean up staging mounts yourself.
 
