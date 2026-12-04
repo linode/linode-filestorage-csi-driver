@@ -10,15 +10,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/container-storage-interface/spec/lib/go/csi"
 	"github.com/linode/linodego/v2"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
-
-const waitTimeout = 5 * time.Minute
 
 const (
 	// storageClassParamNamespace is the driver-qualified namespace for
@@ -354,9 +351,12 @@ func publishedNodeIDs(linodeIDs []int) []string {
 	return nodeIDs
 }
 
-func linodeError(err error, message string) error {
+func linodeError(ctx context.Context, err error, message string) error {
 	if err == nil {
 		return nil
+	}
+	if ctxErr := rpcContextError(ctx, err); ctxErr != nil {
+		return status.Errorf(status.FromContextError(ctxErr).Code(), "%s: %v", message, err)
 	}
 
 	switch {
@@ -375,21 +375,13 @@ func linodeError(err error, message string) error {
 	}
 }
 
-func linodeWaitError(err error, message string) error {
-	if err == nil {
-		return nil
+// rpcContextError only classifies failures caused by the CSI request context.
+// The context can end after a backend error has already occurred.
+func rpcContextError(ctx context.Context, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
+		return ctxErr
 	}
-	if errors.Is(err, context.Canceled) {
-		return status.Errorf(codes.Canceled, "%s: %v", message, err)
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return status.Errorf(codes.DeadlineExceeded, "%s: %v", message, err)
-	}
-	return linodeError(err, message)
-}
-
-func waitContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(ctx, waitTimeout)
+	return nil
 }
 
 func listOptionsForExactFields(fields map[string]string) (*linodego.ListOptions, error) {
@@ -405,24 +397,25 @@ func listOptionsForExactFields(fields map[string]string) (*linodego.ListOptions,
 	return linodego.NewListOptions(0, string(filterBytes)), nil
 }
 
-func filesystemPolicyUpdate(policy *linodego.NFSFilesystemAccessPolicy, enabled bool, linodeIDs []int) linodego.NFSFilesystemAccessPolicyUpdateOptions {
-	options := linodego.NFSFilesystemAccessPolicyUpdateOptions{
-		Label:        new(policy.Label),
+func filesystemPolicyUpdate(enabled bool, inherit *bool, linodeIDs []int, squashPolicy linodego.NFSSquashPolicy, protocols []linodego.NFSProtocolVersion) linodego.NFSFilesystemAccessPolicyUpdateOptions {
+	var protocolOptions *[]linodego.NFSProtocolVersion
+	if protocols != nil {
+		protocolOptions = new(protocols)
+	}
+	return linodego.NFSFilesystemAccessPolicyUpdateOptions{
 		Enabled:      new(enabled),
+		Inherit:      inherit,
 		LinodeIDs:    new(linodeIDs),
-		SquashPolicy: new(policy.SquashPolicy),
+		SquashPolicy: new(squashPolicy),
+		Protocols:    protocolOptions,
 	}
-	if policy.Protocols != nil {
-		options.Protocols = new(policy.Protocols)
-	}
-	return options
 }
 
 func (s *ControllerServer) resolveSpace(ctx context.Context, params *createVolumeParameters) (*linodego.NFSSpace, error) {
 	if params.spaceID != 0 {
 		space, err := s.client.GetNFSSpace(ctx, params.spaceID)
 		if err != nil {
-			return nil, linodeError(err, "get NFS space")
+			return nil, linodeError(ctx, err, "get NFS space")
 		}
 		return space, nil
 	}
@@ -433,7 +426,7 @@ func (s *ControllerServer) resolveSpace(ctx context.Context, params *createVolum
 	}
 	spaces, err := s.client.ListNFSSpaces(ctx, options)
 	if err != nil {
-		return nil, linodeError(err, "list NFS spaces")
+		return nil, linodeError(ctx, err, "list NFS spaces")
 	}
 	switch len(spaces) {
 	case 0:
@@ -468,7 +461,7 @@ func (s *ControllerServer) findExistingFilesystem(ctx context.Context, spaceID i
 	}
 	filesystems, err := s.client.ListNFSFilesystems(ctx, spaceID, options)
 	if err != nil {
-		return nil, false, linodeError(err, "list NFS filesystems")
+		return nil, false, linodeError(ctx, err, "list NFS filesystems")
 	}
 	switch len(filesystems) {
 	case 0:
@@ -507,7 +500,7 @@ func validateExistingFilesystem(filesystem *linodego.NFSFilesystem, params *crea
 func (s *ControllerServer) getSpaceAccessPolicy(ctx context.Context, spaceID int) (*linodego.NFSSpaceAccessPolicy, error) {
 	policy, err := s.client.GetNFSSpaceAccessPolicy(ctx, spaceID)
 	if err != nil {
-		return nil, linodeError(err, "get NFS space access policy")
+		return nil, linodeError(ctx, err, "get NFS space access policy")
 	}
 	if policy == nil {
 		return nil, status.Errorf(codes.Internal, "get NFS space access policy for Space %d returned no policy", spaceID)
@@ -536,11 +529,9 @@ func (s *ControllerServer) handleExistingFilesystem(ctx context.Context, existin
 		}
 	}
 
-	waitCtx, cancel := waitContext(ctx)
-	defer cancel()
-	existing, err := s.client.WaitForNFSFilesystemStatus(waitCtx, existing.SpaceID, existing.ID, linodego.NFSFilesystemStatusActive)
+	existing, err := s.client.WaitForNFSFilesystemStatus(ctx, existing.SpaceID, existing.ID, linodego.NFSFilesystemStatusActive)
 	if err != nil {
-		return nil, linodeWaitError(err, "wait for NFS filesystem active")
+		return nil, linodeError(ctx, err, "wait for NFS filesystem active")
 	}
 	if err := validateExistingFilesystemCapacity(existing, capacityRange); err != nil {
 		return nil, err
@@ -573,14 +564,12 @@ func (s *ControllerServer) restoreFromSnapshot(ctx context.Context, label string
 	}
 	cloned, err := s.client.CloneNFSSnapshot(ctx, source.spaceID, source.filesystemID, source.snapshotID, options)
 	if err != nil {
-		return nil, linodeError(err, "clone snapshot failed")
+		return nil, linodeError(ctx, err, "clone snapshot failed")
 	}
 
-	waitCloneCtx, cancel := waitContext(ctx)
-	defer cancel()
-	cloned, err = s.client.WaitForNFSFilesystemStatus(waitCloneCtx, cloned.SpaceID, cloned.ID, linodego.NFSFilesystemStatusActive)
+	cloned, err = s.client.WaitForNFSFilesystemStatus(ctx, cloned.SpaceID, cloned.ID, linodego.NFSFilesystemStatusActive)
 	if err != nil {
-		return nil, linodeWaitError(err, "wait for NFS cloned filesystem active")
+		return nil, linodeError(ctx, err, "wait for NFS cloned filesystem active")
 	}
 	volume, err := s.finalizeFilesystemVolume(ctx, cloned, params, spacePolicy)
 	if err != nil {
@@ -600,33 +589,50 @@ func (s *ControllerServer) restoreFromSnapshot(ctx context.Context, label string
 func (s *ControllerServer) setInitialSquashPolicy(ctx context.Context, spaceID, filesystemID int, squashPolicy linodego.NFSSquashPolicy) error {
 	policy, err := s.client.GetNFSFilesystemAccessPolicy(ctx, spaceID, filesystemID)
 	if err != nil {
-		return linodeError(err, "get NFS filesystem access policy")
+		return linodeError(ctx, err, "get NFS filesystem access policy")
 	}
-	enabled, linodeIDs := policy.Enabled, filesystemPolicyLinodeIDs(policy)
 	if s.driver.accessPolicyMode == AccessPolicyModeSpace {
-		// An enabled policy with an empty node ACL keeps admission at the Space's VPC policy.
-		enabled, linodeIDs = true, []int{}
+		return s.setInitialSpaceSquashPolicy(ctx, spaceID, filesystemID, policy, squashPolicy)
 	}
-	linodeIDsMatch := slices.EqualFunc(linodeIDs, policy.LinodeACL, func(id int, linode linodego.NFSFilesystemAccessPolicyLinode) bool {
-		return id == linode.ID
-	})
-	if policy.SquashPolicy != squashPolicy || enabled != policy.Enabled || !linodeIDsMatch {
-		options := filesystemPolicyUpdate(policy, enabled, linodeIDs)
-		options.SquashPolicy = new(squashPolicy)
+	if policy.SquashPolicy != squashPolicy {
+		options := filesystemPolicyUpdate(policy.Enabled, nil, filesystemPolicyLinodeIDs(policy), squashPolicy, policy.Protocols)
 		if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, spaceID, filesystemID, options); err != nil {
-			return linodeError(err, "update NFS filesystem squash policy")
+			return linodeError(ctx, err, "update NFS filesystem squash policy")
 		}
 	}
 	// Always wait for the policy status. A retried CreateVolume can observe the
 	// requested squash value while an earlier asynchronous update is still pending.
-	return s.waitForFilesystemAccessPolicyActive(ctx, spaceID, filesystemID)
+	_, err = s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive)
+	return linodeError(ctx, err, msgWaitFilesystemPolicyActive)
 }
 
-func (s *ControllerServer) waitForFilesystemAccessPolicyActive(ctx context.Context, spaceID, filesystemID int) error {
-	waitCtx, cancel := waitContext(ctx)
-	defer cancel()
-	if _, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(waitCtx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive); err != nil {
-		return linodeWaitError(err, "wait for NFS filesystem access policy active")
+func (s *ControllerServer) setInitialSpaceSquashPolicy(ctx context.Context, spaceID, filesystemID int, policy *linodego.NFSFilesystemAccessPolicy, squashPolicy linodego.NFSSquashPolicy) error {
+	matches := func(policy *linodego.NFSFilesystemAccessPolicy) bool {
+		return policy.Status == linodego.NFSAccessPolicyStatusActive && policy.Enabled && policy.Inherit &&
+			len(policy.LinodeACL) == 0 && policy.SquashPolicy == squashPolicy
+	}
+	// An in-flight update can report transient policy fields. Reconcile only the settled policy.
+	if policy.Status == linodego.NFSAccessPolicyStatusUpdating {
+		active, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive)
+		if err != nil {
+			return linodeError(ctx, err, msgWaitFilesystemPolicyActive)
+		}
+		policy = active
+	}
+	if matches(policy) {
+		return nil
+	}
+
+	options := filesystemPolicyUpdate(true, new(true), []int{}, squashPolicy, policy.Protocols)
+	if _, err := s.client.UpdateNFSFilesystemAccessPolicy(ctx, spaceID, filesystemID, options); err != nil {
+		return linodeError(ctx, err, "update inherited NFS filesystem squash policy")
+	}
+	active, err := s.client.WaitForNFSFilesystemAccessPolicyStatus(ctx, spaceID, filesystemID, linodego.NFSAccessPolicyStatusActive)
+	if err != nil {
+		return linodeError(ctx, err, msgWaitFilesystemPolicyActive)
+	}
+	if !matches(active) {
+		return status.Errorf(codes.FailedPrecondition, "NFS filesystem access policy for %d/%d is active without the requested inheritance and squash policy %q", spaceID, filesystemID, squashPolicy)
 	}
 	return nil
 }
@@ -697,7 +703,7 @@ func (s *ControllerServer) listSnapshotByID(ctx context.Context, snapshotID, sou
 		if linodego.IsNotFound(err) {
 			return &csi.ListSnapshotsResponse{}, nil
 		}
-		return nil, linodeError(err, "get NFS snapshot")
+		return nil, linodeError(ctx, err, "get NFS snapshot")
 	}
 
 	entries, err := listSnapshotEntries([]linodego.NFSSnapshot{*snapshot}, handle)
@@ -731,7 +737,7 @@ func (s *ControllerServer) listSnapshotsBySourceVolume(ctx context.Context, sour
 	})
 	if err != nil {
 		if !linodego.IsNotFound(err) {
-			return nil, linodeError(err, "list NFS snapshots")
+			return nil, linodeError(ctx, err, "list NFS snapshots")
 		}
 		snapshots = nil
 	}

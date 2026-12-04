@@ -1,0 +1,41 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ($consumer)
+  namespace: ($namespace)
+  labels:
+    e2e.linode.com/consumer: rox-shared-file
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              e2e.linode.com/consumer: rox-shared-file
+          topologyKey: kubernetes.io/hostname
+  containers:
+    - name: consumer
+      image: busybox:1.37.0
+      workingDir: /data
+      command: [sh, -ec]
+      args:
+        - |
+          timeout -s KILL 45 sh -ec "$1" sh "$2"
+          touch /tmp/verified
+          exec tail -f /dev/null
+        - sh
+        - ($readerCheck)
+        - ($consumer)
+      readinessProbe:
+        exec:
+          command: [test, -f, /tmp/verified]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+          readOnly: true
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: rox-owner
