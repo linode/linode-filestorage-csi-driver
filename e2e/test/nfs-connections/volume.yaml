@@ -1,0 +1,23 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ($storageClass)
+provisioner: linodenfs.csi.linode.com
+parameters: >-
+  ($spaceID && {"linodenfs.csi.linode.com/space-id": $spaceID}
+  || {"linodenfs.csi.linode.com/space-label": $spaceLabel})
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+mountOptions: ([['vers=4.1', 'proto=tcp6', 'hard', join('', ['nconnect=', $nconnect])], ($pconnect && ['remoteports=dns', join('', ['pconnect=', $pconnect])] || `[]`)][])
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-connections
+  namespace: ($namespace)
+spec:
+  storageClassName: ($storageClass)
+  accessModes: [ReadWriteMany]
+  resources:
+    requests:
+      storage: 10Gi
