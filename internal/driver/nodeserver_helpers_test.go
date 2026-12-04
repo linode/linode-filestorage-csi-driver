@@ -273,12 +273,12 @@ func TestWithNoShareCache(t *testing.T) {
 		options []string
 		want    []string
 	}{
-		{name: "nil options", options: nil, want: []string{"nosharecache"}},
-		{name: "appends after caller options", options: []string{"hard", "nconnect=8"}, want: []string{"hard", "nconnect=8", "nosharecache"}},
-		{name: "keeps explicit nosharecache", options: []string{"nosharecache", "hard"}, want: []string{"nosharecache", "hard"}},
-		{name: "keeps explicit sharecache", options: []string{"hard", "sharecache"}, want: []string{"hard", "sharecache"}},
-		{name: "finds option in comma-joined flag", options: []string{"hard, nosharecache,nconnect=8"}, want: []string{"hard, nosharecache,nconnect=8"}},
-		{name: "does not match substrings", options: []string{"nosharecacheX=1"}, want: []string{"nosharecacheX=1", "nosharecache"}},
+		{name: "nil options", options: nil, want: []string{noShareCacheMountOption}},
+		{name: "appends after caller options", options: []string{"hard", "nconnect=8"}, want: []string{"hard", "nconnect=8", noShareCacheMountOption}},
+		{name: "keeps explicit nosharecache", options: []string{noShareCacheMountOption, "hard"}, want: []string{noShareCacheMountOption, "hard"}},
+		{name: "keeps explicit sharecache", options: []string{"hard", shareCacheMountOption}, want: []string{"hard", shareCacheMountOption}},
+		{name: "finds option in comma-joined flag", options: []string{"hard, " + noShareCacheMountOption + ",nconnect=8"}, want: []string{"hard, " + noShareCacheMountOption + ",nconnect=8"}},
+		{name: "does not match substrings", options: []string{"nosharecacheX=1"}, want: []string{"nosharecacheX=1", noShareCacheMountOption}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

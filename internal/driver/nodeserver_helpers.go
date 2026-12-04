@@ -120,9 +120,9 @@ func (s *NodeServer) nodeStageVolume(req *csi.NodeStageVolumeRequest, source str
 // references, and it never calls NodeUnstageVolume.
 func withNoShareCache(options []string) []string {
 	for _, option := range options {
-		for _, part := range strings.Split(option, ",") {
-			switch strings.TrimSpace(part) {
-			case noShareCacheMountOption, shareCacheMountOption:
+		for part := range strings.SplitSeq(option, ",") {
+			part = strings.TrimSpace(part)
+			if part == noShareCacheMountOption || part == shareCacheMountOption {
 				return options
 			}
 		}
