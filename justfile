@@ -55,7 +55,7 @@ e2e-test:
     set -euo pipefail
     : "${KUBECONFIG:?Set KUBECONFIG to the authorized cluster kubeconfig}"
     : "${E2E_STORAGE_CLASS:?E2E_STORAGE_CLASS must name the pre-created StorageClass}"
-    chainsaw test --config .chainsaw.yaml e2e/test
+    chainsaw test --quiet --config .chainsaw.yaml e2e/test
 
 # Validate the Chainsaw configuration and all E2E test manifests.
 chainsaw-lint:
