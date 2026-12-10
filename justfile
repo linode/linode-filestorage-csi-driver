@@ -45,6 +45,12 @@ vet: fmt
 lint:
     golangci-lint run --fix ./...
 
+# Lint tracked YAML files.
+yamllint:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git ls-files -z -- '*.yaml' '*.yml' | xargs -0 yamllint --strict --
+
 # Run unit tests
 test:
     go test ./... -cover -coverprofile=coverage.out -outputdir=. -coverpkg=./...
@@ -134,7 +140,7 @@ gen-mock:
     go run go.uber.org/mock/mockgen@v0.6.0 -source=pkg/filesystem/filesystem.go -destination=mocks/mock_filesystem.go -package=mocks
 
 # Run all CI steps
-ci: fmt gen-mock vet lint chainsaw-lint test build
+ci: fmt gen-mock vet lint yamllint chainsaw-lint test build
 
 # Install the Helm chart
 helm-install:
